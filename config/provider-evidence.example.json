@@ -1,0 +1,33 @@
+{
+  "_comment": "NON-AUTHORIZING TEMPLATE. Copy to config/provider-evidence.json (git-ignored), fill from the provider consoles, and pass to the runtime as the PROVIDER_EVIDENCE_JSON env var. Evidence older than 7 days is rejected. See docs/REGISTRATION.md.",
+  "schema_version": 1,
+  "tencent": {
+    "plan": "free",
+    "payment_method_bound": false,
+    "auto_renew": false,
+    "pricing_verified_at": "1970-01-01T00:00:00Z",
+    "verified_at": "1970-01-01T00:00:00Z",
+    "operator": "REPLACE_ME"
+  },
+  "alibaba": {
+    "dedicated_account": true,
+    "arrears": false,
+    "region": "ap-southeast-1",
+    "verified_at": "1970-01-01T00:00:00Z",
+    "operator": "REPLACE_ME",
+    "models": [
+      {
+        "model": "REPLACE_WITH_EXACT_MODEL_ID",
+        "region": "ap-southeast-1",
+        "free_quota_only": true,
+        "free_quota_only_enabled_at": "1970-01-01T00:00:00Z",
+        "free_tokens": 1000000,
+        "expires_at": "1970-01-01T00:00:00Z",
+        "key_scope": "custom",
+        "key_models": ["REPLACE_WITH_EXACT_MODEL_ID"],
+        "screenshot_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "verified_at": "1970-01-01T00:00:00Z"
+      }
+    ]
+  }
+}

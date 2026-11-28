@@ -1,0 +1,4 @@
+{
+  "_comment": "Public model ids exposed by the gateway. Each route maps to an upstream model id that must ALSO appear in config/policy.json providers.<name>.allowed_models. Empty until accounts are registered and verified. See docs/REGISTRATION.md.",
+  "models": []
+}

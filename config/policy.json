@@ -1,0 +1,99 @@
+{
+  "project": {
+    "name": "zero-cost-serverless-llm",
+    "architecture": "serverless",
+    "interface": "openai-compatible",
+    "ui": false
+  },
+  "billing": {
+    "maximum_usd": 0,
+    "maximum_lifetime_usd": 0,
+    "mode": "strict",
+    "default_action": "deny",
+    "paid_resources": "forbidden",
+    "paid_fallback": "forbidden",
+    "auto_upgrade": "forbidden",
+    "auto_renewal": "forbidden",
+    "unknown_billing": "forbidden",
+    "budget_safety_ratio": 0.8
+  },
+  "infrastructure": {
+    "provider": "tencent",
+    "platform": "edgeone-makers",
+    "required_plan": "free",
+    "resources": {
+      "edge_functions": true,
+      "cloud_functions": true,
+      "sandbox": false,
+      "models": true,
+      "kv": false,
+      "blob": true
+    }
+  },
+  "providers": {
+    "tencent": {
+      "role": "primary",
+      "enabled": false,
+      "service": "makers-models",
+      "hard_quota_required": true,
+      "quota": {
+        "tokens": 500000,
+        "renews": false
+      },
+      "allowed_models": []
+    },
+    "alibaba": {
+      "role": "fallback",
+      "enabled": false,
+      "auto_enable": false,
+      "region": "ap-southeast-1",
+      "service": "model-studio",
+      "inference_only": true,
+      "requirements": {
+        "free_quota_only": true,
+        "effective_status_verified": true,
+        "valid_quota": true,
+        "restricted_api_key": true,
+        "exact_model_allowlist": true,
+        "quota_expiration_check": true
+      },
+      "allowed_models": [],
+      "forbidden": [
+        "gpu",
+        "ecs",
+        "function_compute",
+        "pai",
+        "oss",
+        "fine_tuning",
+        "batch_inference",
+        "paid_subscription",
+        "provisioned_throughput",
+        "oauth_free_tier"
+      ]
+    }
+  },
+  "routing": {
+    "strategy": "primary_then_fallback",
+    "order": ["tencent.models", "alibaba.model_studio"],
+    "require_capability_match": true,
+    "fallback_on_refusal": false,
+    "fallback_on_unknown_billing": false,
+    "fallback_after_partial_stream": false,
+    "max_retries": 1,
+    "circuit_breaker": {
+      "failure_threshold": 3,
+      "cooldown_ms": 60000
+    },
+    "exhaustion": {
+      "action": "reject",
+      "http_status": 503,
+      "error": "ZERO_COST_CAPACITY_EXHAUSTED"
+    }
+  },
+  "limits": {
+    "max_body_bytes": 1000000,
+    "max_messages": 64,
+    "max_output_tokens": 2048,
+    "requests_per_minute_per_token": 30
+  }
+}

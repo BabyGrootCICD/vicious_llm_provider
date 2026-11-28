@@ -1,0 +1,16 @@
+{
+  "cloudFunctions": {
+    "nodejs": {
+      "maxDuration": 120
+    }
+  },
+  "schedules": [
+    {
+      "name": "zero-cost-daily-check",
+      "cron": "0 3 * * *",
+      "path": "/internal/daily-check",
+      "method": "GET",
+      "timezone": "UTC"
+    }
+  ]
+}

@@ -1,0 +1,149 @@
+# Design-time zero-cost gate for Conftest (OPA Rego v1 syntax).
+#   conftest test config/policy.json edgeone.json config/model-registry.json -p policies/
+# Mirrors validatePolicy() in src/policy.js. The JS validator is the runtime source of truth;
+# CI runs both so the two cannot drift silently.
+package main
+
+import rego.v1
+
+is_policy if input.billing
+is_edgeone if input.cloudFunctions
+is_edgeone if input.schedules
+is_registry if input.models
+
+forbidden_flags := ["paid_resources", "paid_fallback", "auto_upgrade", "auto_renewal", "unknown_billing"]
+
+allowed_resources := {"edge_functions", "cloud_functions", "sandbox", "models", "kv", "blob"}
+
+required_alibaba_forbidden := {
+	"gpu", "ecs", "function_compute", "pai", "oss", "fine_tuning",
+	"batch_inference", "paid_subscription", "provisioned_throughput", "oauth_free_tier",
+}
+
+# ---- config/policy.json ----
+
+deny contains "billing.maximum_usd must be 0" if {
+	is_policy
+	input.billing.maximum_usd != 0
+}
+
+deny contains "billing.maximum_lifetime_usd must be 0" if {
+	is_policy
+	input.billing.maximum_lifetime_usd != 0
+}
+
+deny contains "billing.default_action must be deny" if {
+	is_policy
+	input.billing.default_action != "deny"
+}
+
+deny contains msg if {
+	is_policy
+	some f in forbidden_flags
+	input.billing[f] != "forbidden"
+	msg := sprintf("billing.%s must be forbidden", [f])
+}
+
+deny contains "billing.budget_safety_ratio must be in (0, 0.8]" if {
+	is_policy
+	r := input.billing.budget_safety_ratio
+	not r > 0
+}
+
+deny contains "billing.budget_safety_ratio must be in (0, 0.8]" if {
+	is_policy
+	input.billing.budget_safety_ratio > 0.8
+}
+
+deny contains "infrastructure.required_plan must be free" if {
+	is_policy
+	input.infrastructure.required_plan != "free"
+}
+
+deny contains msg if {
+	is_policy
+	some k, _ in input.infrastructure.resources
+	not k in allowed_resources
+	msg := sprintf("unknown infrastructure resource: %s", [k])
+}
+
+deny contains "sandbox must stay disabled until the PoC gate passes" if {
+	is_policy
+	input.infrastructure.resources.sandbox == true
+}
+
+deny contains msg if {
+	is_policy
+	some name, _ in input.providers
+	not name in {"tencent", "alibaba"}
+	msg := sprintf("unknown provider: %s", [name])
+}
+
+deny contains "providers.alibaba.auto_enable must be false" if {
+	is_policy
+	input.providers.alibaba.auto_enable != false
+}
+
+deny contains "providers.alibaba.region must be ap-southeast-1" if {
+	is_policy
+	input.providers.alibaba.region != "ap-southeast-1"
+}
+
+deny contains msg if {
+	is_policy
+	some f in required_alibaba_forbidden
+	not f in {x | some x in input.providers.alibaba.forbidden}
+	msg := sprintf("providers.alibaba.forbidden must include %s", [f])
+}
+
+deny contains msg if {
+	is_policy
+	some k, v in input.providers.alibaba.requirements
+	v != true
+	msg := sprintf("providers.alibaba.requirements.%s must be true", [k])
+}
+
+deny contains msg if {
+	is_policy
+	some f in ["fallback_on_refusal", "fallback_on_unknown_billing", "fallback_after_partial_stream"]
+	input.routing[f] != false
+	msg := sprintf("routing.%s must be false", [f])
+}
+
+deny contains "routing.order must start with tencent.models" if {
+	is_policy
+	input.routing.order[0] != "tencent.models"
+}
+
+deny contains "routing.order must not contain sandbox" if {
+	is_policy
+	some o in input.routing.order
+	contains(o, "sandbox")
+}
+
+deny contains "routing.exhaustion must reject with 503" if {
+	is_policy
+	input.routing.exhaustion.http_status != 503
+}
+
+# ---- edgeone.json ----
+
+deny contains "edgeone.json must not configure agents (separate Agents/Sandbox quota)" if {
+	is_edgeone
+	input.agents
+}
+
+deny contains "cloudFunctions.nodejs.maxDuration must be <= 120" if {
+	is_edgeone
+	input.cloudFunctions.nodejs.maxDuration > 120
+}
+
+# ---- config/model-registry.json ----
+
+deny contains msg if {
+	is_registry
+	some m in input.models
+	some r in m.routes
+	not r.provider in {"tencent", "alibaba"}
+	msg := sprintf("model %s routes to unknown provider %s", [m.id, r.provider])
+}

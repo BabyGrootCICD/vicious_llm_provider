@@ -1,0 +1,20 @@
+{
+  "_comment": "Official pages re-checked by `npm run preflight -- --online`. Every required phrase must be present and no forbidden phrase may appear; otherwise the free-plan assumptions are considered drifted and deployment is blocked.",
+  "pages": [
+    {
+      "url": "https://pages.edgeone.ai/pricing",
+      "required": ["Features pause when quotas are exhausted"],
+      "forbidden": []
+    },
+    {
+      "url": "https://pages.edgeone.ai/document/limits-and-quotas",
+      "required": ["500,000"],
+      "forbidden": []
+    },
+    {
+      "url": "https://www.alibabacloud.com/help/en/model-studio/new-free-quota",
+      "required": ["AllocationQuota.FreeTierOnly", "90 days"],
+      "forbidden": []
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+# zero-cost-serverless-llm
+
+A headless, OpenAI-compatible LLM gateway. **Tencent EdgeOne Makers Free** is the only infrastructure and the primary inference provider (Makers Models). **Alibaba Model Studio** is an optional fallback that runs inference only, in Singapore, with Free Quota Only turned on.
+**Lifetime billing maximum: USD 0. Unknown billing state means fail closed.** There is no UI, VM, Kubernetes, GPU or paid plan.
+
+**Status (v0.2.0):** the gateway, routing, ledger, preflight and tests are implemented. **Both providers are disabled** until the accounts are registered and evidence is recorded (see [docs/REGISTRATION.md](docs/REGISTRATION.md)). Live calls have not been exercised against real accounts yet.
+
+## Quick start (Node.js 22+, no npm dependencies)
+```bash
+npm test                     # offline tests
+npm run preflight            # exits 1 until evidence exists and --online drift check passes
+make deploy                  # gated: tests + conftest + preflight --online, then edgeone makers deploy -e preview
+
+export MOCK_GATEWAY_TOKEN="$(openssl rand -hex 24)"
+npm run dev                  # mock gateway at http://127.0.0.1:8787/v1 (no cloud calls)
+MOCK_PRIMARY=exhausted npm run dev   # simulate Tencent quota exhaustion → Alibaba mock fallback
+curl -s -H "authorization: Bearer $MOCK_GATEWAY_TOKEN" -d '{"model":"mock-model","messages":[{"role":"user","content":"hi"}]}' http://127.0.0.1:8787/v1/chat/completions
+```
+
+## Endpoints
+| Route | Runtime | Notes |
+|---|---|---|
+| `GET /health` | Edge Function | Liveness only |
+| `GET /v1/models` | Cloud Function | Lists only models with an admitted route |
+| `POST /v1/chat/completions` | Cloud Function | Non-streaming and SSE; tools and `response_format` only when the route declares the capability |
+
+## Layout
+- `cloud-functions/`, `edge-functions/`: Makers file-based routes
+- `src/`: policy/admission, router, budget ledger, validation, auth, HTTP and SSE
+- `providers/`: Tencent Makers Models, Alibaba Model Studio, mock
+- `config/`: policy, model registry, evidence template, pricing-drift watch list
+- `scripts/`: preflight gate, local mock server
+- `clients/`: CLI-side failover proxy (see [clients/README.md](clients/README.md))
+- `policies/`: Conftest/OPA gate (mirrors `src/policy.js`)
+- `docs/`: [architecture](docs/ARCHITECTURE.md), [registration runbook](docs/REGISTRATION.md), [release gates, threat model and test matrix](docs/RELEASE_GATES.md), [official sources](docs/SOURCES.md)
+
+Do not remove a gate just to make a deploy pass. If zero cost cannot be proven, the gateway stays disabled.
