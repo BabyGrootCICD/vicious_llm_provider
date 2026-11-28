@@ -156,3 +156,13 @@ test('agent-style requests: big max_tokens is clamped, metadata/store dropped', 
   assert.equal('metadata' in v.value, false);
   assert.equal('store' in v.value, false);
 });
+
+test('thinking defaults to disabled (saves reasoning tokens); client can opt in; bad value rejected', async () => {
+  const { validateChatRequest } = await import('../src/validate.js');
+  const limits = basePolicy().limits;
+  const msg = [{ role: 'user', content: 'x' }];
+  assert.deepEqual(validateChatRequest({ model: 'm', messages: msg }, limits).value.thinking, { type: 'disabled' });
+  assert.deepEqual(validateChatRequest({ model: 'm', messages: msg, thinking: { type: 'enabled' } }, limits).value.thinking, { type: 'enabled' });
+  assert.deepEqual(validateChatRequest({ model: 'm', messages: msg }, { ...limits, default_thinking: 'enabled' }).value.thinking, { type: 'enabled' });
+  assert.equal(validateChatRequest({ model: 'm', messages: msg, thinking: { type: 'max' } }, limits).ok, false);
+});

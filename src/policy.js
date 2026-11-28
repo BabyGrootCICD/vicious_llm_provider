@@ -112,6 +112,7 @@ export function validatePolicy(p) {
   for (const k of ['max_body_bytes', 'max_messages', 'max_output_tokens', 'requests_per_minute_per_token']) {
     if (!(Number.isInteger(l[k]) && l[k] > 0)) err(`limits.${k} must be a positive integer`);
   }
+  if (l.default_thinking !== undefined && !['enabled', 'disabled'].includes(l.default_thinking)) err('limits.default_thinking must be enabled or disabled');
   if (l.max_body_bytes > 6_000_000) err('limits.max_body_bytes exceeds the Cloud Functions 6 MB body limit');
 
   return { ok: errors.length === 0, errors };

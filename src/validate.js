@@ -6,6 +6,7 @@ const ALLOWED_FIELDS = new Set([
   'model', 'messages', 'stream', 'stream_options', 'max_tokens', 'max_completion_tokens',
   'temperature', 'top_p', 'stop', 'seed', 'presence_penalty', 'frequency_penalty',
   'tools', 'tool_choice', 'parallel_tool_calls', 'response_format', 'user', 'n', 'metadata', 'store',
+  'thinking',
 ]);
 // Client bookkeeping fields some agent SDKs always send; they never reach a provider.
 const DROPPED_FIELDS = ['user', 'metadata', 'store'];
@@ -42,6 +43,8 @@ export function validateChatRequest(body, limits) {
   if (maxOut !== undefined && !(Number.isInteger(maxOut) && maxOut > 0)) return fail('max_tokens must be a positive integer', 'max_tokens');
   // Agents routinely ask for 8k-32k output tokens: clamp (cost stays bounded) instead of rejecting.
 
+  if (body.thinking !== undefined && !['enabled', 'disabled'].includes(body.thinking?.type)) return fail('thinking.type must be enabled or disabled', 'thinking');
+
   const needs = [];
   if (body.stream === true) needs.push('stream');
   if (body.tools !== undefined) {
@@ -61,6 +64,9 @@ export function validateChatRequest(body, limits) {
   delete value.n;
   delete value.max_completion_tokens;
   value.max_tokens = Math.min(maxOut ?? limits.max_output_tokens, limits.max_output_tokens);
+  // Reasoning is OFF unless the client asks for it: DeepSeek V4 otherwise spends hidden reasoning
+  // tokens (and a larger prompt template) on every call, out of the same 500k free quota.
+  if (value.thinking === undefined) value.thinking = { type: limits.default_thinking === 'enabled' ? 'enabled' : 'disabled' };
   if (value.stream) value.stream_options = { include_usage: true };
   else delete value.stream_options;
   return { ok: true, value, needs };
