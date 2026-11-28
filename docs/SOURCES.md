@@ -1,4 +1,4 @@
-# Official references (checked 2026-11-28)
+# Official references (checked 2026-11-28; empirical findings to 2026-11-29)
 
 | Fact relied on | Source |
 |---|---|
@@ -16,6 +16,18 @@
 | Error codes | https://www.alibabacloud.com/help/en/model-studio/error-code |
 | Endpoints per region; workspace domain recommended; DashScope domain gets no new features after 2026-09-30 | https://www.alibabacloud.com/help/en/model-studio/regions |
 | API key custom permissions (at most 30 models) | https://www.alibabacloud.com/help/en/model-studio/get-api-key · https://www.alibabacloud.com/help/en/model-studio/permission-management-overview |
+
+## Verified empirically (this account, 2026-11-28/29)
+| Finding | How it was found |
+|---|---|
+| `@makers/deepseek-v4-flash` honors `thinking: {type:"disabled"}`: no `reasoning_content`, 7+1 instead of 33+14 tokens for "Say OK." `reasoning_effort:"low"` and `enable_thinking:false` are ignored | four direct upstream calls (about 250 tokens) |
+| Tool calling works on `@makers/deepseek-v4-flash` (`tool_calls` returned) | one upstream call (337 tokens) |
+| Makers API (`makers` 2026-11-13) answers only in region `ap-singapore`; others return `UnsupportedRegion` | cost guard |
+| Terraform `tencentcloud_makers_deployment` must use `dist_type = "Zip"`; `Folder` deployed the zip as one static file (every route 404) | first deploy |
+| The Makers upload build runs **no** `npm install`; dependencies must be vendored into the artifact | deployment log |
+| `cloudFunctions.nodejs.maxDuration` is deprecated; use `cloudFunctions.maxDuration` | Makers builder log |
+| Edge Functions go live shortly after Cloud Functions on a new deployment | smoke tests |
+| CAM service prefix for billing is `finance` (not `billing`); there is no `cbs` service (`cvm:*` covers disks) | `InvalidParameter.ActionServiceNotExist`, validated with temporary policies |
 
 ## Unverified (treated as unsafe)
 - A reported Makers commercialization notice dated Nov 2026 (forum post only; no official source found). Covered by the pricing-drift check.

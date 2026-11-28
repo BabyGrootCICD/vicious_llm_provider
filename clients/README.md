@@ -28,6 +28,8 @@ Any OpenAI-compatible client works:
 Supported: chat, streaming, function/tool calling (verified 2026-11-28). Not supported: images or files, JSON mode, `n > 1`.
 Limits: 30 requests/min, at most 256 messages per request, and replies capped at 2048 output tokens (a larger `max_tokens` is clamped).
 
+**Reasoning is off by default.** It saves tokens: measured, 8 instead of 47 tokens for the same short prompt. To turn it on for one hard question, add `"thinking":{"type":"enabled"}` to the request body; in SDKs, pass it through `extra_body={"thinking":{"type":"enabled"}}`. Other token savers: a short system prompt ("Answer concisely. Ask at most 2 questions.") and `max_tokens` 256–512 for chat.
+
 ```bash
 export ZC_LLM_KEY="$(cat .ignore/gateway-client-token)"
 export ZC_LLM_URL=https://zero-cost-serverless-llm.edgeone.dev/v1

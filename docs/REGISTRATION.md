@@ -40,21 +40,24 @@ That stack creates the deployer and auditor CAM users, the explicit spend-deny p
    |---|---|
    | `plan` | `"free"`, as shown in Plan Consumption |
    | `payment_method_bound` | `false`, or `true` plus `payment_card` `{type: virtual/prepaid, spend_limit_usd ≤ 5, auto_top_up: false, verified_at}` |
+   | `auto_payment` | `false`: Billing Center → Account Info → Auto Payment must show **Not enabled** |
    | `auto_renew` | `false` |
    | `pricing_verified_at` | the time you read https://pages.edgeone.ai/pricing |
    | `verified_at` | the time you checked the console |
    | `operator` | who checked |
-7. Secrets go in your shell as environment variables. Terraform writes them into the Makers env vars; they are never committed:
+7. Local secrets (all git-ignored, mode 600). Only the **hash** of the client token is deployed:
    ```bash
-   scripts/iac.sh guardrails-apply      # root key from local.env, once -> .ignore/deployer.env, .ignore/auditor.env
-   CLIENT_TOKEN=$(openssl rand -hex 24); echo "client token (give to your agent CLI): $CLIENT_TOKEN"
-   export TF_VAR_gateway_token_sha256="$(printf %s "$CLIENT_TOKEN" | shasum -a 256 | cut -d' ' -f1)"
-   export TF_VAR_ai_gateway_api_key=<key from the Makers console>     # optional until Gate 4
-   scripts/iac.sh init && scripts/iac.sh plan
+   openssl rand -hex 24 > .ignore/gateway-client-token && chmod 600 .ignore/gateway-client-token
+   echo 'permenent_key=<Makers console -> Models -> API key>' >> local.env   # Makers Models key
+   scripts/deploy.sh check        # lists anything still missing, no cloud calls
+   scripts/deploy.sh all          # guardrails (root key, once) -> safe preview -> live preview
+   CONFIRM_ZERO_COST=yes scripts/deploy.sh production
+   scripts/gh-secrets.sh          # CI secrets/variables (never the root key)
    ```
-   `tencent_live` stays `false` in terraform.tfvars until Gate 4. Evidence is bundled into the deploy
-   artifact by `scripts/build-makers.js` (Makers env values are limited to 1000 chars), so re-attesting means
-   editing `config/provider-evidence.json` and redeploying.
+   Notes:
+   - The Makers API is only served in region `ap-singapore`; the scripts pin it.
+   - The Makers console **Settings → API Token** is a different (platform) token. It is not needed; delete it if you created one.
+   - Evidence is bundled into the deploy artifact by `scripts/build-makers.js` (Makers env values are limited to 1000 chars), so re-attesting means editing `config/provider-evidence.json` and redeploying (see [OPERATIONS.md](OPERATIONS.md)).
 8. Follow `docs/RELEASE_GATES.md`, starting at Gate 1.
 
 ## B. Alibaba Cloud Model Studio (fallback, optional)
