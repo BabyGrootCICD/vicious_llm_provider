@@ -8,3 +8,20 @@ evidence/
 *.tmp
 .DS_Store
 /.ignore
+build/
+# Terraform: state contains secrets; tfvars may contain account ids
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+local.env
+# Defence in depth for credentials that might be dropped into the tree
+*.pem
+*.key
+*SecretKey*.csv
+*.bak
+.claude/settings.local.json
+.vscode/
+.idea/

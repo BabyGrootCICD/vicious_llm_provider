@@ -25,28 +25,47 @@ export function sseEvent(data) {
 }
 
 /** Read a JSON body with a hard byte limit. Returns {ok, value} or {ok:false, status, code, message}. */
+function toBytes(v) {
+  if (v instanceof Uint8Array) return v;
+  if (typeof v === 'string') return new TextEncoder().encode(v);
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  throw new TypeError('unsupported body chunk');
+}
+
 export async function readJsonBody(request, maxBytes) {
   const declared = Number(request.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
     return { ok: false, status: 413, code: 'body_too_large', message: `Request body exceeds ${maxBytes} bytes` };
   }
   if (!request.body) return { ok: false, status: 400, code: 'invalid_json', message: 'Request body is required' };
-  const reader = request.body.getReader();
-  const chunks = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel().catch(() => {});
-      return { ok: false, status: 413, code: 'body_too_large', message: `Request body exceeds ${maxBytes} bytes` };
+  const tooLarge = { ok: false, status: 413, code: 'body_too_large', message: `Request body exceeds ${maxBytes} bytes` };
+  let buf;
+  try {
+    if (typeof request.body.getReader === 'function') {
+      // Web ReadableStream. Platforms differ in chunk type (Uint8Array, Buffer, ArrayBuffer, string).
+      const reader = request.body.getReader();
+      const chunks = [];
+      let size = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const bytes = toBytes(value);
+        size += bytes.byteLength;
+        if (size > maxBytes) { await reader.cancel().catch(() => {}); return tooLarge; }
+        chunks.push(bytes);
+      }
+      buf = new Uint8Array(size);
+      let off = 0;
+      for (const c of chunks) { buf.set(c, off); off += c.byteLength; }
+    } else {
+      // Non-stream body (string / Buffer / Node stream): let the Request implementation read it.
+      buf = new Uint8Array(await request.arrayBuffer());
+      if (buf.byteLength > maxBytes) return tooLarge;
     }
-    chunks.push(value);
+  } catch {
+    return { ok: false, status: 400, code: 'invalid_body', message: 'Request body could not be read' };
   }
-  const buf = new Uint8Array(size);
-  let off = 0;
-  for (const c of chunks) { buf.set(c, off); off += c.byteLength; }
   try {
     return { ok: true, value: JSON.parse(new TextDecoder().decode(buf)) };
   } catch {

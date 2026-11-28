@@ -120,3 +120,39 @@ test('failover proxy file ledger round-trips and fails closed on corruption', as
   await writeFile(path.join(dir, 'bad.json'), '{corrupt');
   await assert.rejects(fileStore(path.join(dir, 'bad.json')).get('a'));
 });
+
+test('readJsonBody accepts string / Buffer / ArrayBuffer stream chunks and non-stream bodies', async () => {
+  const { readJsonBody } = await import('../src/http.js');
+  const streamOf = (chunks) => ({ headers: new Headers(), body: new ReadableStream({ start(c) { for (const x of chunks) c.enqueue(x); c.close(); } }) });
+  for (const chunks of [['{"a":', '1}'], [Buffer.from('{"a":1}')], [new TextEncoder().encode('{"a":1}').buffer]]) {
+    assert.deepEqual(await readJsonBody(streamOf(chunks), 100), { ok: true, value: { a: 1 } });
+  }
+  assert.equal((await readJsonBody(streamOf(['x'.repeat(200)]), 100)).status, 413);
+  const nonStream = { headers: new Headers(), body: 'opaque', arrayBuffer: async () => new TextEncoder().encode('{"b":2}').buffer };
+  assert.deepEqual(await readJsonBody(nonStream, 100), { ok: true, value: { b: 2 } });
+  const broken = { headers: new Headers(), body: { getReader() { throw new Error('boom'); } } };
+  assert.equal((await readJsonBody(broken, 100)).code, 'invalid_body');
+});
+
+test('handleChat turns an unexpected exception into a JSON 500, never a crash', async () => {
+  const { handleChat } = await import('../src/gateway.js');
+  const { makeDeps, chatRequest, simpleBody } = await import('./helpers.js');
+  const deps = await makeDeps();
+  deps.logSink = () => {};
+  deps.policy = new Proxy(deps.policy, { get(t, k) { if (k === 'limits') throw new RangeError('kaboom'); return t[k]; } });
+  const res = await handleChat(chatRequest(simpleBody()), deps);
+  assert.equal(res.status, 500);
+  const j = await res.json();
+  assert.equal(j.error.code, 'gateway_internal_error');
+  assert.match(j.error.message, /RangeError: kaboom/);
+});
+
+test('agent-style requests: big max_tokens is clamped, metadata/store dropped', async () => {
+  const { validateChatRequest } = await import('../src/validate.js');
+  const limits = basePolicy().limits;
+  const v = validateChatRequest({ model: 'm', messages: [{ role: 'user', content: 'x' }], max_tokens: 32000, metadata: { a: 1 }, store: false }, limits);
+  assert.equal(v.ok, true);
+  assert.equal(v.value.max_tokens, limits.max_output_tokens);
+  assert.equal('metadata' in v.value, false);
+  assert.equal('store' in v.value, false);
+});

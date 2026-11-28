@@ -1,4 +1,21 @@
 {
   "_comment": "Public model ids exposed by the gateway. Each route maps to an upstream model id that must ALSO appear in config/policy.json providers.<name>.allowed_models. Empty until accounts are registered and verified. See docs/REGISTRATION.md.",
-  "models": []
+  "models": [
+    {
+      "id": "deepseek-v4-flash",
+      "_comment": "tools verified upstream 2026-11-28 (tool_calls returned); json stays false until verified",
+      "capabilities": {
+        "chat": true,
+        "stream": true,
+        "tools": true,
+        "json": false
+      },
+      "routes": [
+        {
+          "provider": "tencent",
+          "upstream": "@makers/deepseek-v4-flash"
+        }
+      ]
+    }
+  ]
 }

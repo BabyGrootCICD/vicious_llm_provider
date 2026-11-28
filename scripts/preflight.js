@@ -11,6 +11,7 @@ import path from 'node:path';
 import {
   validatePolicy, checkTencentEvidence, checkAlibabaAccount, checkAlibabaModelEvidence,
 } from '../src/policy.js';
+import { runCostGuard } from './cost-guard.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -41,7 +42,7 @@ export async function checkPricingPages(watch, fetchImpl = globalThis.fetch) {
   return problems;
 }
 
-export async function runPreflight({ root = ROOT, evidencePath, online = false, fetchImpl, now = Date.now() } = {}) {
+export async function runPreflight({ root = ROOT, evidencePath, online = false, fetchImpl, now = Date.now(), env = process.env } = {}) {
   const checks = [];
   const add = (name, ok, detail = '') => checks.push({ name, ok, detail });
 
@@ -62,8 +63,10 @@ export async function runPreflight({ root = ROOT, evidencePath, online = false, 
   const eo = await readJson(path.join(root, 'edgeone.json'));
   const eoErrors = [];
   if (eo.agents) eoErrors.push('agents must not be configured (Agents/Sandbox consume separate quota)');
-  const md = eo.cloudFunctions?.nodejs?.maxDuration;
-  if (md !== undefined && !(md >= 10 && md <= 120)) eoErrors.push('cloudFunctions.nodejs.maxDuration must be 10-120');
+  // Makers builder (2026-11-28): cloudFunctions.nodejs.maxDuration is deprecated -> cloudFunctions.maxDuration.
+  for (const [k, md] of [['cloudFunctions.maxDuration', eo.cloudFunctions?.maxDuration], ['cloudFunctions.nodejs.maxDuration', eo.cloudFunctions?.nodejs?.maxDuration]]) {
+    if (md !== undefined && !(md >= 10 && md <= 120)) eoErrors.push(`${k} must be 10-120`);
+  }
   add('edgeone.json stays within Free plan features', eoErrors.length === 0, eoErrors.join('; '));
 
   let evidence = null;
@@ -75,8 +78,8 @@ export async function runPreflight({ root = ROOT, evidencePath, online = false, 
     add('provider evidence file present', false, `${path.relative(root, ep)} not found (copy config/provider-evidence.example.json; see docs/REGISTRATION.md)`);
   }
 
-  const t = checkTencentEvidence(evidence?.tencent, now);
-  add('Tencent Makers: Free plan, no payment method, no auto-renew, fresh attestation', !t, t ?? '');
+  const t = checkTencentEvidence(evidence?.tencent, now, policy);
+  add('Tencent Makers: Free plan, no auto-renew, no card or a capped card only, fresh attestation', !t, t ?? '');
 
   if (policy.providers?.alibaba?.enabled) {
     const a = checkAlibabaAccount(evidence?.alibaba, now);
@@ -97,6 +100,17 @@ export async function runPreflight({ root = ROOT, evidencePath, online = false, 
     add('official pricing pages still match zero-cost assumptions', false, 'not checked: run with --online');
   }
 
+  // Live zero-spend check. Mandatory once a card is bound (Tencent cannot then guarantee 0 by itself).
+  const cardBound = evidence?.tencent?.payment_method_bound === true;
+  const haveAuditor = Boolean(env.ZC_AUDITOR_SECRET_ID && env.ZC_AUDITOR_SECRET_KEY);
+  if (cardBound || haveAuditor) {
+    if (!online) add('cost guard: free plan only, auto-renew off, month-to-date spend 0', false, 'not checked: run with --online');
+    else {
+      const g = await runCostGuard({ env, fetchImpl, now });
+      add('cost guard: free plan only, auto-renew off, month-to-date spend 0', g.ok, g.problems.join('; '));
+    }
+  }
+
   return { ok: checks.every((c) => c.ok), checks };
 }
 
@@ -104,6 +118,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const args = process.argv.slice(2);
   const ei = args.indexOf('--evidence');
   const { ok, checks } = await runPreflight({ online: args.includes('--online'), evidencePath: ei >= 0 ? path.resolve(args[ei + 1]) : undefined });
+  if (args.includes('--terraform')) {
+    // hashicorp/external data source protocol: a flat JSON object of strings, exit 0.
+    // The Terraform config turns ok != "true" into a failing precondition.
+    process.stdout.write(JSON.stringify({ ok: String(ok), failed: checks.filter((c) => !c.ok).map((c) => c.name).join(' | ') }));
+    process.exit(0);
+  }
   for (const c of checks) console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.name}${c.detail ? `\n      ${c.detail}` : ''}`);
   console.log(ok ? '\nPreflight passed.' : '\nPreflight FAILED: deployment blocked (fail closed).');
   process.exit(ok ? 0 : 1);

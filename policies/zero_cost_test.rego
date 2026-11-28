@@ -10,6 +10,8 @@ good_policy := {
 		"maximum_usd": 0, "maximum_lifetime_usd": 0, "mode": "strict", "default_action": "deny",
 		"paid_resources": "forbidden", "paid_fallback": "forbidden", "auto_upgrade": "forbidden",
 		"auto_renewal": "forbidden", "unknown_billing": "forbidden", "budget_safety_ratio": 0.8,
+		"payment_card": {"allowed": "capped_only", "allowed_types": ["virtual", "prepaid"], "max_limit_usd": 5},
+		"cost_guard": {"required_when_card_bound": true, "max_month_spend_usd": 0},
 	},
 	"infrastructure": {"required_plan": "free", "resources": {"edge_functions": true, "sandbox": false}},
 	"providers": {
@@ -47,4 +49,12 @@ test_unknown_resource_denied if {
 
 test_agents_denied if {
 	"edgeone.json must not configure agents (separate Agents/Sandbox quota)" in main.deny with input as {"cloudFunctions": {}, "agents": {"framework": "langgraph"}}
+}
+
+test_uncapped_card_denied if {
+	"billing.payment_card.max_limit_usd must be <= 5" in main.deny with input as object.union(good_policy, {"billing": object.union(good_policy.billing, {"payment_card": {"allowed": "capped_only", "allowed_types": ["virtual"], "max_limit_usd": 500}})})
+}
+
+test_credit_card_type_denied if {
+	"billing.payment_card.allowed_types must not include credit" in main.deny with input as object.union(good_policy, {"billing": object.union(good_policy.billing, {"payment_card": {"allowed": "capped_only", "allowed_types": ["credit"], "max_limit_usd": 5}})})
 }

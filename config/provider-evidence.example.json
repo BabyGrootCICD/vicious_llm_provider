@@ -4,7 +4,16 @@
   "tencent": {
     "plan": "free",
     "payment_method_bound": false,
+    "payment_card": {
+      "_comment": "Only when payment_method_bound is true: a virtual/prepaid card with a hard limit <= policy billing.payment_card.max_limit_usd",
+      "type": "virtual",
+      "spend_limit_usd": 2,
+      "auto_top_up": false,
+      "verified_at": "1970-01-01T00:00:00Z"
+    },
     "auto_renew": false,
+    "_auto_payment": "Only checked when a card is bound: Billing Center -> Account Info -> Auto Payment must be OFF",
+    "auto_payment": false,
     "pricing_verified_at": "1970-01-01T00:00:00Z",
     "verified_at": "1970-01-01T00:00:00Z",
     "operator": "REPLACE_ME"

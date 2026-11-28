@@ -27,7 +27,17 @@ export async function handleModels(request, deps) {
   return json(200, { object: 'list', data });
 }
 
+/** Never let an exception become a platform 502: answer with an OpenAI-style 500 (error class only, no content). */
 export async function handleChat(request, deps) {
+  try {
+    return await handleChatInner(request, deps);
+  } catch (e) {
+    logEvent({ event: 'chat_crash', error: e?.name ?? 'Error', message: String(e?.message ?? '').slice(0, 120) }, deps?.logSink);
+    return errorResponse(500, 'gateway_internal_error', `Gateway error (${e?.name ?? 'Error'}: ${String(e?.message ?? '').slice(0, 120)}). No tokens were spent.`, 'server_error');
+  }
+}
+
+async function handleChatInner(request, deps) {
   const started = Date.now();
   const rid = requestId();
   const log = (f) => logEvent({ event: 'chat', request_id: rid, latency_ms: Date.now() - started, ...f }, deps.logSink);

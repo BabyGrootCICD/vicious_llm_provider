@@ -1,0 +1,235 @@
+name: preflight-check-deploy
+# Full pipeline for the zero-cost gateway (public repo: no secret ever reaches a PR job).
+#
+#   pull_request        -> checks + security + codeql            (no secrets, no cloud calls)
+#   push to main        -> ... + preflight/cost guard + deploy PREVIEW + 0-token probe
+#   workflow_dispatch   -> choose preview|production and the smoke mode;
+#                          production also needs confirm_zero_cost = "yes"
+#
+# Secrets/variables are set by scripts/gh-secrets.sh. The root key is never in CI.
+# Each run is stateless: Terraform adopts the existing Makers project by id (imports.tf),
+# so no state file (which would contain the Makers key) is stored anywhere.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy
+        type: choice
+        options: [preview, production]
+        default: preview
+      smoke:
+        description: "probe = 0 tokens; live = one 16-token chat + stream (~100 tokens); safe = expects model off"
+        type: choice
+        options: [probe, live, safe]
+        default: probe
+      confirm_zero_cost:
+        description: 'Type "yes" to allow production (after docs/RELEASE_GATES.md)'
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zero-cost-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TF_VERSION: 1.16.0
+  OPA_VERSION: v1.23.0
+  CONFTEST_VERSION: 0.71.1
+  GITLEAKS_VERSION: 8.30.1
+  TRIVY_VERSION: 0.76.2
+
+jobs:
+  checks:
+    name: tests + policy-as-code + terraform validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm test
+      - name: Install OPA + Conftest (checksum-verified)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/open-policy-agent/opa/releases/download/${OPA_VERSION}/opa_linux_amd64_static"
+          curl -fsSLO "https://github.com/open-policy-agent/opa/releases/download/${OPA_VERSION}/opa_linux_amd64_static.sha256"
+          sha256sum -c opa_linux_amd64_static.sha256
+          install -m 755 opa_linux_amd64_static /usr/local/bin/opa
+          f="conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSLO "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/${f}"
+          curl -fsSLO "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/checksums.txt"
+          grep " ${f}\$" checksums.txt | sha256sum -c -
+          tar xzf "$f" conftest && install -m 755 conftest /usr/local/bin/conftest
+      - run: opa test policies/ -v
+      - run: conftest test config/policy.json edgeone.json config/model-registry.json -p policies/
+      - name: ShellCheck
+        run: shellcheck -S warning scripts/*.sh
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Terraform fmt + validate (no credentials, no state)
+        run: |
+          for d in infra/terraform/tencent infra/terraform/tencent-guardrails; do
+            terraform -chdir=$d fmt -check
+            terraform -chdir=$d init -backend=false -input=false
+            terraform -chdir=$d validate
+          done
+      - name: Preflight must block without evidence (fail-closed check)
+        run: "! node scripts/preflight.js"
+
+  security:
+    name: secret scan + IaC misconfiguration scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # scan the whole history, not just the tip
+          persist-credentials: false
+      - name: Install gitleaks + trivy (checksum-verified)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          g="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${g}"
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep " ${g}\$" "gitleaks_${GITLEAKS_VERSION}_checksums.txt" | sha256sum -c -
+          tar xzf "$g" gitleaks && install -m 755 gitleaks /usr/local/bin/gitleaks
+          t="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${t}"
+          curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt"
+          grep " ${t}\$" "trivy_${TRIVY_VERSION}_checksums.txt" | sha256sum -c -
+          tar xzf "$t" trivy && install -m 755 trivy /usr/local/bin/trivy
+      - name: gitleaks (full git history)
+        run: gitleaks git --redact --no-banner --exit-code 1 .
+      - name: trivy secrets (working tree)
+        run: trivy fs --scanners secret --exit-code 1 --no-progress .
+      - name: trivy IaC misconfiguration (Terraform, workflows) HIGH/CRITICAL
+        run: trivy config --severity HIGH,CRITICAL --exit-code 1 --no-progress .
+      - name: Committed config must not contain evidence or live keys
+        run: |
+          set -euo pipefail
+          test "$(cat src/evidence.generated.js)" = "export default null;"
+          ! git ls-files | grep -E '(^|/)(local\.env|.*\.tfstate.*|.*\.tfvars|provider-evidence\.json|SecretKey\.csv)$'
+
+  codeql:
+    name: CodeQL (JavaScript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+
+  preflight:
+    name: preflight (evidence, official pricing pages, live cost guard)
+    needs: [checks, security, codeql]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Write evidence (from secret)
+        env:
+          PROVIDER_EVIDENCE_JSON: ${{ secrets.PROVIDER_EVIDENCE_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$PROVIDER_EVIDENCE_JSON" > config/provider-evidence.json
+      - name: Preflight --online (fails if evidence > 7 days old or any spend this month)
+        env:
+          ZC_AUDITOR_SECRET_ID: ${{ secrets.ZC_AUDITOR_SECRET_ID }}
+          ZC_AUDITOR_SECRET_KEY: ${{ secrets.ZC_AUDITOR_SECRET_KEY }}
+        run: node scripts/preflight.js --online
+
+  deploy:
+    name: deploy ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'preview' }}
+    needs: [preflight]
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' &&
+        (inputs.target == 'preview' || inputs.confirm_zero_cost == 'yes'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'preview' }}
+    env:
+      TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'preview' }}
+      SMOKE: ${{ github.event_name == 'workflow_dispatch' && inputs.smoke || 'probe' }}
+      CONFIRM_ZERO_COST: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_zero_cost || '' }}
+      ZC_DEPLOYER_SECRET_ID: ${{ secrets.ZC_DEPLOYER_SECRET_ID }}
+      ZC_DEPLOYER_SECRET_KEY: ${{ secrets.ZC_DEPLOYER_SECRET_KEY }}
+      ZC_AUDITOR_SECRET_ID: ${{ secrets.ZC_AUDITOR_SECRET_ID }}
+      ZC_AUDITOR_SECRET_KEY: ${{ secrets.ZC_AUDITOR_SECRET_KEY }}
+      TF_VAR_ai_gateway_api_key: ${{ secrets.MAKERS_MODELS_KEY }}
+      TF_VAR_existing_project_id: ${{ vars.ZC_MAKERS_PROJECT_ID }}
+      TF_IN_AUTOMATION: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Install OPA + Conftest (iac.sh re-runs the policy gate)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/open-policy-agent/opa/releases/download/${OPA_VERSION}/opa_linux_amd64_static"
+          curl -fsSLO "https://github.com/open-policy-agent/opa/releases/download/${OPA_VERSION}/opa_linux_amd64_static.sha256"
+          sha256sum -c opa_linux_amd64_static.sha256
+          install -m 755 opa_linux_amd64_static /usr/local/bin/opa
+          f="conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSLO "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/${f}"
+          curl -fsSLO "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/checksums.txt"
+          grep " ${f}\$" checksums.txt | sha256sum -c -
+          tar xzf "$f" conftest && install -m 755 conftest /usr/local/bin/conftest
+      - name: Write runtime inputs (git-ignored files, mode 600)
+        env:
+          PROVIDER_EVIDENCE_JSON: ${{ secrets.PROVIDER_EVIDENCE_JSON }}
+          GATEWAY_CLIENT_TOKEN: ${{ secrets.GATEWAY_CLIENT_TOKEN }}
+          ZC_MAKERS_ZONE_ID: ${{ secrets.ZC_MAKERS_ZONE_ID }}
+          TENCENT_LIVE: ${{ vars.ZC_TENCENT_LIVE || 'false' }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p .ignore
+          printf '%s' "$PROVIDER_EVIDENCE_JSON" > config/provider-evidence.json
+          printf '%s' "$GATEWAY_CLIENT_TOKEN" > .ignore/gateway-client-token
+          [[ "$TENCENT_LIVE" == "true" ]] || TENCENT_LIVE=false
+          printf 'makers_zone_id = "%s"\ntencent_live   = %s\nalibaba_live   = false\n' "$ZC_MAKERS_ZONE_ID" "$TENCENT_LIVE" \
+            > infra/terraform/tencent/terraform.tfvars
+      - name: Terraform init
+        run: scripts/iac.sh init
+      - name: Deploy (gates -> build -> adopt project -> deploy -> smoke)
+        run: scripts/deploy.sh ci "$TARGET" "$SMOKE"
+      - name: Cost guard after deploy
+        if: always()
+        run: node scripts/cost-guard.js

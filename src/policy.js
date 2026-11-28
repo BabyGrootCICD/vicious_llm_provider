@@ -21,6 +21,8 @@ const REQUIRED_ALIBABA_FORBIDDEN = [
   'gpu', 'ecs', 'function_compute', 'pai', 'oss', 'fine_tuning',
   'batch_inference', 'paid_subscription', 'provisioned_throughput', 'oauth_free_tier',
 ];
+export const MAX_CARD_LIMIT_USD = 5;
+const CAPPED_CARD_TYPES = new Set(['virtual', 'prepaid']);
 const FORBIDDEN_FLAGS = ['paid_resources', 'paid_fallback', 'auto_upgrade', 'auto_renewal', 'unknown_billing'];
 
 /** Static policy validation. Returns { ok, errors[] }. */
@@ -38,6 +40,16 @@ export function validatePolicy(p) {
   if (!(typeof b.budget_safety_ratio === 'number' && b.budget_safety_ratio > 0 && b.budget_safety_ratio <= 0.8)) {
     err('billing.budget_safety_ratio must be in (0, 0.8]');
   }
+  const pc = b.payment_card ?? {};
+  if (pc.allowed !== 'capped_only') err('billing.payment_card.allowed must be "capped_only"');
+  if (!(typeof pc.max_limit_usd === 'number' && pc.max_limit_usd >= 0 && pc.max_limit_usd <= MAX_CARD_LIMIT_USD)) {
+    err(`billing.payment_card.max_limit_usd must be in [0, ${MAX_CARD_LIMIT_USD}]`);
+  }
+  if (!Array.isArray(pc.allowed_types) || pc.allowed_types.length === 0 || !pc.allowed_types.every((x) => CAPPED_CARD_TYPES.has(x))) {
+    err('billing.payment_card.allowed_types must be a non-empty subset of ["virtual","prepaid"]');
+  }
+  if (b.cost_guard?.required_when_card_bound !== true) err('billing.cost_guard.required_when_card_bound must be true');
+  if (b.cost_guard?.max_month_spend_usd !== 0) err('billing.cost_guard.max_month_spend_usd must be exactly 0');
 
   const infra = p.infrastructure ?? {};
   if (infra.provider !== 'tencent') err('infrastructure.provider must be "tencent"');
@@ -124,10 +136,34 @@ export function isFresh(ts, now, maxAge = EVIDENCE_MAX_AGE_MS) {
   return now - t <= maxAge;
 }
 
-export function checkTencentEvidence(t, now) {
+/**
+ * A bound card is tolerated only when it is a capped virtual/prepaid card within policy,
+ * because Tencent refuses all write APIs until a card is added. The card limit is then the
+ * hard worst-case ceiling; the cost guard (scripts/cost-guard.js) keeps actual spend at 0.
+ */
+export function checkPaymentCard(t, policy, now) {
+  if (t.payment_method_bound === false) return null;
+  if (t.payment_method_bound !== true) return 'tencent_payment_method_bound';
+  const rule = policy?.billing?.payment_card;
+  const c = t.payment_card;
+  if (!rule || rule.allowed !== 'capped_only') return 'tencent_payment_method_bound';
+  if (!c || typeof c !== 'object') return 'payment_card_undocumented';
+  if (!rule.allowed_types?.includes(c.type)) return 'payment_card_not_capped_type';
+  if (!(typeof c.spend_limit_usd === 'number' && c.spend_limit_usd >= 0 && c.spend_limit_usd <= rule.max_limit_usd)) {
+    return 'payment_card_limit_too_high';
+  }
+  if (c.auto_top_up !== false) return 'payment_card_auto_top_up';
+  if (!isFresh(c.verified_at, now)) return 'payment_card_evidence_stale';
+  // Billing Center -> Account Info -> "Auto Payment" makes Tencent pull money from the card on its own.
+  if (t.auto_payment !== false) return 'tencent_auto_payment_enabled';
+  return null;
+}
+
+export function checkTencentEvidence(t, now, policy) {
   if (!t || typeof t !== 'object') return 'no_tencent_evidence';
   if (t.plan !== 'free') return 'tencent_plan_not_free';
-  if (t.payment_method_bound !== false) return 'tencent_payment_method_bound';
+  const card = checkPaymentCard(t, policy, now);
+  if (card) return card;
   if (t.auto_renew !== false) return 'tencent_auto_renew_not_disabled';
   if (!isFresh(t.verified_at, now)) return 'tencent_evidence_stale';
   if (!isFresh(t.pricing_verified_at, now)) return 'tencent_pricing_unverified';
@@ -183,7 +219,7 @@ export function admitProvider({ provider, model, policy, evidence, env = {}, now
 
   if (provider === 'tencent') {
     if (env.TENCENT_LIVE !== '1') return deny('live_flag_off');
-    const r = checkTencentEvidence(evidence?.tencent, now);
+    const r = checkTencentEvidence(evidence?.tencent, now, policy);
     return r ? deny(r) : { admitted: true, reason: 'ok' };
   }
   if (provider === 'alibaba') {

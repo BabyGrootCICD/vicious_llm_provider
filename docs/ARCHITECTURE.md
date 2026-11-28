@@ -34,7 +34,10 @@ Zero cost comes first, then model capability, then availability. If a provider c
 | `src/http.js` | Error envelope, body limit, SSE metering |
 | `src/runtime.js` | Builds deps from `context.env`; lazy Blob SDK; fail-closed defaults |
 | `providers/*` | OpenAI-compatible adapters plus error classifiers; mock |
-| `scripts/preflight.js` | Deployment gate (evidence plus live pricing-drift check) |
+| `scripts/preflight.js` | Deployment gate (evidence plus live pricing-drift check); `--terraform` mode feeds the Terraform gate |
+| `scripts/build-makers.js` | Stages `build/makers/` (runtime files, bundled evidence, pinned Blob SDK) |
+| `scripts/iac.sh` | Terraform driver: gate → init/plan/apply/deploy/status/destroy |
+| `infra/terraform/tencent/` | Makers project, env vars, spend alert, deployment actions |
 | `policies/*.rego` | Conftest gate mirroring `validatePolicy` |
 
 ## Failure semantics
@@ -50,4 +53,4 @@ Zero cost comes first, then model capability, then availability. If a provider c
 ## Design limits
 - Cloud Functions instances are ephemeral, so the breaker and rate limiter are per instance. The ledger and kill switches are shared through Blob.
 - Blob has no compare-and-swap, so concurrent requests can race. Worst-case reservation plus 20% headroom absorbs this.
-- The Blob SDK (`@edgeone/pages-blob`) is installed only at deploy time (`make deploy-*`). Tests and the local mock have no dependencies. If it fails to load, the ledger is null and every live call is denied.
+- The Blob SDK (`@edgeone/pages-blob`, pinned) is a dependency only of the build artifact (`scripts/build-makers.js`), installed by the Makers build. Tests and the local mock have no dependencies. If it fails to load, the ledger is null and every live call is denied.

@@ -8,6 +8,18 @@ import { createBreaker } from './breaker.js';
 import { parseTokenHashes, createRateLimiter } from './auth.js';
 import { createTencentProvider } from '../providers/tencent/models.js';
 import { createAlibabaProvider } from '../providers/alibaba/model-studio.js';
+import bundledEvidence from './evidence.generated.js';
+
+/**
+ * Evidence source, in order: PROVIDER_EVIDENCE_JSON env var (override), then the copy bundled
+ * into the build artifact by scripts/build-makers.js. Makers env values are capped at 1000
+ * characters, which is too small for multi-model evidence, hence the bundled copy.
+ */
+export function resolveEvidence(env, bundled = bundledEvidence) {
+  const fromEnv = parseEvidence(env.PROVIDER_EVIDENCE_JSON);
+  if (fromEnv) return fromEnv;
+  return bundled && bundled.schema_version === 1 ? bundled : null;
+}
 
 export const LEDGER_STORE_NAME = 'zero-cost-ledger';
 
@@ -29,7 +41,7 @@ export async function resolveLedgerStore(env) {
 export function buildDeps(env = {}, overrides = {}) {
   const policy = overrides.policy ?? policyJson;
   const registry = overrides.registry ?? registryJson;
-  const evidence = overrides.evidence !== undefined ? overrides.evidence : parseEvidence(env.PROVIDER_EVIDENCE_JSON);
+  const evidence = overrides.evidence !== undefined ? overrides.evidence : resolveEvidence(env);
   const store = overrides.store ?? null;
   const pv = validatePolicy(policy);
   return {

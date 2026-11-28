@@ -82,7 +82,7 @@ test('validation errors -> 400 with OpenAI error envelope', async () => {
     '{not json',
     { model: 'default' },
     simpleBody({ n: 3 }),
-    simpleBody({ max_tokens: 999999 }),
+    simpleBody({ max_tokens: 0 }),
     simpleBody({ audio: {} }),
     { model: 'default', messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'x' } }] }] },
   ]) {

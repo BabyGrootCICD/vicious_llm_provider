@@ -4,13 +4,21 @@ import { validatePolicy, admitProvider, parseEvidence, isFresh } from '../src/po
 import { basePolicy, livePolicy, validEvidence, NOW } from './helpers.js';
 
 const env = { TENCENT_LIVE: '1', ALIBABA_LIVE: '1' };
+
+test('shipped config still serves nothing without the live flag and fresh evidence', () => {
+  const base = { provider: 'tencent', model: '@makers/deepseek-v4-flash', policy: basePolicy(), now: NOW };
+  assert.equal(admitProvider({ ...base, evidence: validEvidence(), env: { TENCENT_LIVE: '0' } }).admitted, false);
+  assert.equal(admitProvider({ ...base, evidence: null, env }).admitted, false);
+  assert.equal(admitProvider({ ...base, model: '@makers/other', evidence: validEvidence(), env }).admitted, false);
+});
 const admit = (provider, model, over = {}) =>
   admitProvider({ provider, model, policy: livePolicy(), evidence: validEvidence(), env, now: NOW, ...over });
 
-test('shipped policy is valid and both providers start disabled', () => {
+test('shipped policy is valid: tencent allowlists exactly deepseek-v4-flash, alibaba disabled', () => {
   const p = basePolicy();
   assert.deepEqual(validatePolicy(p), { ok: true, errors: [] });
-  assert.equal(p.providers.tencent.enabled, false);
+  assert.equal(p.providers.tencent.enabled, true);
+  assert.deepEqual(p.providers.tencent.allowed_models, ['@makers/deepseek-v4-flash']);
   assert.equal(p.providers.alibaba.enabled, false);
   assert.deepEqual(p.providers.alibaba.allowed_models, []);
 });
@@ -79,9 +87,40 @@ test('admission: invalid policy denies everything', () => {
   assert.equal(admit('tencent', '@makers/test-model', { policy: p }).reason, 'policy_invalid');
 });
 
+const CARD = { type: 'virtual', spend_limit_usd: 2, auto_top_up: false, verified_at: new Date(NOW - 3600e3).toISOString() };
+
+test('tencent evidence: capped virtual card within policy is admitted', () => {
+  const e = validEvidence();
+  e.tencent.payment_method_bound = true;
+  e.tencent.payment_card = CARD;
+  e.tencent.auto_payment = false;
+  assert.deepEqual(admit('tencent', '@makers/test-model', { evidence: e }), { admitted: true, reason: 'ok' });
+});
+
+for (const [name, mutate] of [
+  ['card rule not capped_only', (p) => { p.billing.payment_card.allowed = 'any'; }],
+  ['card limit above hard maximum', (p) => { p.billing.payment_card.max_limit_usd = 100; }],
+  ['credit cards allowed', (p) => { p.billing.payment_card.allowed_types = ['virtual', 'credit']; }],
+  ['cost guard optional', (p) => { p.billing.cost_guard.required_when_card_bound = false; }],
+  ['monthly spend tolerance', (p) => { p.billing.cost_guard.max_month_spend_usd = 1; }],
+]) {
+  test(`policy rejects: ${name}`, () => {
+    const p = basePolicy();
+    mutate(p);
+    assert.equal(validatePolicy(p).ok, false);
+  });
+}
+
 const tencentCases = [
   ['paid plan', (e) => { e.tencent.plan = 'pro'; }, 'tencent_plan_not_free'],
-  ['payment method bound', (e) => { e.tencent.payment_method_bound = true; }, 'tencent_payment_method_bound'],
+  ['card bound, cap undocumented', (e) => { e.tencent.payment_method_bound = true; }, 'payment_card_undocumented'],
+  ['card bound, ordinary credit card', (e) => { e.tencent.payment_method_bound = true; e.tencent.payment_card = { ...CARD, type: 'credit' }; }, 'payment_card_not_capped_type'],
+  ['card bound, limit above policy', (e) => { e.tencent.payment_method_bound = true; e.tencent.payment_card = { ...CARD, spend_limit_usd: 50 }; }, 'payment_card_limit_too_high'],
+  ['card bound, limit unknown', (e) => { e.tencent.payment_method_bound = true; e.tencent.payment_card = { ...CARD, spend_limit_usd: undefined }; }, 'payment_card_limit_too_high'],
+  ['card bound, Billing Center auto payment on', (e) => { e.tencent.payment_method_bound = true; e.tencent.payment_card = CARD; e.tencent.auto_payment = true; }, 'tencent_auto_payment_enabled'],
+  ['card bound, auto payment undocumented', (e) => { e.tencent.payment_method_bound = true; e.tencent.payment_card = CARD; delete e.tencent.auto_payment; }, 'tencent_auto_payment_enabled'],
+  ['card bound, auto top-up on', (e) => { e.tencent.payment_method_bound = true; e.tencent.payment_card = { ...CARD, auto_top_up: true }; }, 'payment_card_auto_top_up'],
+  ['card bound, stale card evidence', (e) => { e.tencent.payment_method_bound = true; e.tencent.payment_card = { ...CARD, verified_at: new Date(NOW - 30 * 86400e3).toISOString() }; }, 'payment_card_evidence_stale'],
   ['payment method unknown', (e) => { delete e.tencent.payment_method_bound; }, 'tencent_payment_method_bound'],
   ['auto renew', (e) => { e.tencent.auto_renew = true; }, 'tencent_auto_renew_not_disabled'],
   ['stale attestation', (e) => { e.tencent.verified_at = new Date(NOW - 8 * 86400e3).toISOString(); }, 'tencent_evidence_stale'],

@@ -5,8 +5,10 @@
 const ALLOWED_FIELDS = new Set([
   'model', 'messages', 'stream', 'stream_options', 'max_tokens', 'max_completion_tokens',
   'temperature', 'top_p', 'stop', 'seed', 'presence_penalty', 'frequency_penalty',
-  'tools', 'tool_choice', 'parallel_tool_calls', 'response_format', 'user', 'n',
+  'tools', 'tool_choice', 'parallel_tool_calls', 'response_format', 'user', 'n', 'metadata', 'store',
 ]);
+// Client bookkeeping fields some agent SDKs always send; they never reach a provider.
+const DROPPED_FIELDS = ['user', 'metadata', 'store'];
 const ROLES = new Set(['system', 'developer', 'user', 'assistant', 'tool']);
 
 const fail = (message, param = null) => ({ ok: false, status: 400, code: 'invalid_request', message, param });
@@ -38,7 +40,7 @@ export function validateChatRequest(body, limits) {
 
   const maxOut = body.max_completion_tokens ?? body.max_tokens;
   if (maxOut !== undefined && !(Number.isInteger(maxOut) && maxOut > 0)) return fail('max_tokens must be a positive integer', 'max_tokens');
-  if (maxOut !== undefined && maxOut > limits.max_output_tokens) return fail(`max_tokens exceeds ${limits.max_output_tokens}`, 'max_tokens');
+  // Agents routinely ask for 8k-32k output tokens: clamp (cost stays bounded) instead of rejecting.
 
   const needs = [];
   if (body.stream === true) needs.push('stream');
@@ -55,10 +57,10 @@ export function validateChatRequest(body, limits) {
 
   // Normalised upstream body: bounded output, usage reporting on streams, no end-user identifier.
   const value = { ...body };
-  delete value.user;
+  for (const f of DROPPED_FIELDS) delete value[f];
   delete value.n;
   delete value.max_completion_tokens;
-  value.max_tokens = maxOut ?? limits.max_output_tokens;
+  value.max_tokens = Math.min(maxOut ?? limits.max_output_tokens, limits.max_output_tokens);
   if (value.stream) value.stream_options = { include_usage: true };
   else delete value.stream_options;
   return { ok: true, value, needs };

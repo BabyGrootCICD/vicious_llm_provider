@@ -15,7 +15,20 @@
     "auto_upgrade": "forbidden",
     "auto_renewal": "forbidden",
     "unknown_billing": "forbidden",
-    "budget_safety_ratio": 0.8
+    "budget_safety_ratio": 0.8,
+    "payment_card": {
+      "_comment": "Tencent requires a card before any write API works. A bound card is only accepted when it is a virtual/prepaid card with a hard spend limit: that limit is the real worst-case ceiling. The cost guard keeps actual spend at exactly 0.",
+      "allowed": "capped_only",
+      "allowed_types": [
+        "virtual",
+        "prepaid"
+      ],
+      "max_limit_usd": 5
+    },
+    "cost_guard": {
+      "required_when_card_bound": true,
+      "max_month_spend_usd": 0
+    }
   },
   "infrastructure": {
     "provider": "tencent",
@@ -33,14 +46,16 @@
   "providers": {
     "tencent": {
       "role": "primary",
-      "enabled": false,
+      "enabled": true,
       "service": "makers-models",
       "hard_quota_required": true,
       "quota": {
         "tokens": 500000,
         "renews": false
       },
-      "allowed_models": []
+      "allowed_models": [
+        "@makers/deepseek-v4-flash"
+      ]
     },
     "alibaba": {
       "role": "fallback",
@@ -74,7 +89,10 @@
   },
   "routing": {
     "strategy": "primary_then_fallback",
-    "order": ["tencent.models", "alibaba.model_studio"],
+    "order": [
+      "tencent.models",
+      "alibaba.model_studio"
+    ],
     "require_capability_match": true,
     "fallback_on_refusal": false,
     "fallback_on_unknown_billing": false,
@@ -92,7 +110,7 @@
   },
   "limits": {
     "max_body_bytes": 1000000,
-    "max_messages": 64,
+    "max_messages": 256,
     "max_output_tokens": 2048,
     "requests_per_minute_per_token": 30
   }

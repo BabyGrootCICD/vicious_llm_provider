@@ -133,6 +133,11 @@ deny contains "edgeone.json must not configure agents (separate Agents/Sandbox q
 	input.agents
 }
 
+deny contains "cloudFunctions.maxDuration must be <= 120" if {
+	is_edgeone
+	input.cloudFunctions.maxDuration > 120
+}
+
 deny contains "cloudFunctions.nodejs.maxDuration must be <= 120" if {
 	is_edgeone
 	input.cloudFunctions.nodejs.maxDuration > 120
@@ -146,4 +151,28 @@ deny contains msg if {
 	some r in m.routes
 	not r.provider in {"tencent", "alibaba"}
 	msg := sprintf("model %s routes to unknown provider %s", [m.id, r.provider])
+}
+
+# ---- capped payment card (Tencent requires a card for write APIs) ----
+
+deny contains "billing.payment_card.allowed must be capped_only" if {
+	is_policy
+	input.billing.payment_card.allowed != "capped_only"
+}
+
+deny contains "billing.payment_card.max_limit_usd must be <= 5" if {
+	is_policy
+	input.billing.payment_card.max_limit_usd > 5
+}
+
+deny contains msg if {
+	is_policy
+	some t in input.billing.payment_card.allowed_types
+	not t in {"virtual", "prepaid"}
+	msg := sprintf("billing.payment_card.allowed_types must not include %s", [t])
+}
+
+deny contains "billing.cost_guard.max_month_spend_usd must be 0" if {
+	is_policy
+	input.billing.cost_guard.max_month_spend_usd != 0
 }

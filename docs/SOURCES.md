@@ -7,7 +7,7 @@
 | Models: OpenAI-compatible gateway `https://ai-gateway.edgeone.link/v1`, `AI_GATEWAY_API_KEY`, native SSE; token quota is a "limited-time trial quota… shared across all projects" | https://makers.edgeone.link/document/models · https://pages.edgeone.ai/document/agents |
 | Edge Functions: 200 ms CPU per execution, 1 MB body, JS only, file routing | https://pages.edgeone.ai/document/edge-functions |
 | Cloud Functions: Node 20, 6 MB body; handler `onRequest(context)` with `context.request`/`context.env`; file routing | https://pages.edgeone.ai/document/cloud-functions · https://pages.edgeone.ai/document/node-functions |
-| `edgeone.json`: `cloudFunctions.nodejs.maxDuration` (10–120); `schedules[{name,cron,path,method,timezone}]` | https://pages.edgeone.ai/document/edgeone-json |
+| `edgeone.json`: `cloudFunctions.maxDuration` (10–120; the older `cloudFunctions.nodejs.maxDuration` is deprecated per the Makers builder log 2026-11-28); `schedules[{name,cron,path,method,timezone}]` | https://pages.edgeone.ai/document/edgeone-json |
 | Blob: `import { getStore } from "@edgeone/pages-blob"`; `get(key,{type,consistency})`, `set(key,value)` | https://edgeone.ai/document/210063146417373184 |
 | KV is Edge Functions only and eventually consistent (so the ledger uses Blob) | https://pages.edgeone.ai/document/kv-storage |
 | CLI: `edgeone login`, `makers link/dev/deploy/env` | https://pages.edgeone.ai/document/edgeone-cli |

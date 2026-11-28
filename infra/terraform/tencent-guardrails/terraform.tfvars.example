@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (git-ignored). Run with the ROOT key once: scripts/iac.sh guardrails-apply
+name_prefix                = "zc-llm"
+enable_billing_alert       = true
+billing_alert_period_begin = "2026-11"
+billing_alert_period_end   = "2027-11"
