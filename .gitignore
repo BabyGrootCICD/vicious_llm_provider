@@ -25,3 +25,7 @@ local.env
 .claude/settings.local.json
 .vscode/
 .idea/
+
+# Rust / TypeScript build outputs
+/target/
+src/core.wasm.generated.ts

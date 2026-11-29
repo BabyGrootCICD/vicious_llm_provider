@@ -44,20 +44,37 @@ env:
   CONFTEST_VERSION: 0.71.1
   GITLEAKS_VERSION: 8.30.1
   TRIVY_VERSION: 0.76.2
+  CARGO_AUDIT_VERSION: 0.23.0
+  NODE_VERSION: 24
+  CARGO_TERM_COLOR: always
 
 jobs:
   checks:
-    name: tests + policy-as-code + terraform validate
+    name: Rust + TypeScript tests, lint, policy-as-code, terraform validate
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
-      - run: npm test
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Rust toolchain (pinned by rust-toolchain.toml, incl. wasm32 target)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: npm ci (typescript + @types/node only, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: cargo fmt + clippy (native and wasm32)
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked -p zc-wasm --target wasm32-unknown-unknown -- -D warnings
+      - name: Tests (cargo test, wasm core build, TypeScript tests)
+        run: npm test
+      - name: TypeScript type-check
+        run: npx tsc -p tsconfig.json
+      - name: Makers artifact builds (wasm + tsc emit + layout check; no evidence, no install)
+        run: target/release/zc build --no-cargo --no-install --out "$RUNNER_TEMP/artifact"
       - name: Install OPA + Conftest (checksum-verified)
         run: |
           set -euo pipefail
@@ -79,7 +96,7 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - name: Terraform fmt + validate (no credentials, no state)
+      - name: Terraform fmt + validate (no credentials, no state; the external gate needs zc)
         run: |
           for d in infra/terraform/tencent infra/terraform/tencent-guardrails; do
             terraform -chdir=$d fmt -check
@@ -87,7 +104,7 @@ jobs:
             terraform -chdir=$d validate
           done
       - name: Preflight must block without evidence (fail-closed check)
-        run: "! node scripts/preflight.js"
+        run: "! target/release/zc preflight"
 
   security:
     name: secret scan + IaC misconfiguration scan
@@ -121,13 +138,23 @@ jobs:
       - name: Committed config must not contain evidence or live keys
         run: |
           set -euo pipefail
-          test "$(cat src/evidence.generated.js)" = "export default null;"
-          ! git ls-files | grep -E '(^|/)(local\.env|.*\.tfstate.*|.*\.tfvars|provider-evidence\.json|SecretKey\.csv)$'
+          grep -q 'const evidence: unknown = null;' src/evidence.generated.ts
+          ! git ls-files | grep -E '(^|/)(local\.env|.*\.tfstate.*|.*\.tfvars|provider-evidence\.json|SecretKey\.csv|core\.wasm\.generated\.ts)$'
+      - name: Dependency audit (RustSec advisories for Cargo.lock; npm dev deps)
+        run: |
+          set -euo pipefail
+          cargo install --locked cargo-audit --version "${CARGO_AUDIT_VERSION}"
+          cargo audit --deny warnings
+          npm audit --audit-level=high
 
   codeql:
-    name: CodeQL (JavaScript)
+    name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, rust]
     permissions:
       contents: read
       security-events: write
@@ -137,7 +164,8 @@ jobs:
           persist-credentials: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          languages: javascript-typescript
+          languages: ${{ matrix.language }}
+          build-mode: none
           queries: security-extended
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
 
@@ -151,9 +179,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
+      - name: Build zc (Rust)
+        run: cargo build --locked --quiet --release -p zc-cli
       - name: Write evidence (from secret)
         env:
           PROVIDER_EVIDENCE_JSON: ${{ secrets.PROVIDER_EVIDENCE_JSON }}
@@ -164,7 +191,7 @@ jobs:
         env:
           ZC_AUDITOR_SECRET_ID: ${{ secrets.ZC_AUDITOR_SECRET_ID }}
           ZC_AUDITOR_SECRET_KEY: ${{ secrets.ZC_AUDITOR_SECRET_KEY }}
-        run: node scripts/preflight.js --online
+        run: target/release/zc preflight --online
 
   deploy:
     name: deploy ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'preview' }}
@@ -193,11 +220,15 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
+      - name: npm ci + build zc (iac.sh/deploy.sh call target/release/zc)
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          cargo build --locked --quiet --release -p zc-cli
       - name: Install OPA + Conftest (iac.sh re-runs the policy gate)
         run: |
           set -euo pipefail
@@ -232,4 +263,4 @@ jobs:
         run: scripts/deploy.sh ci "$TARGET" "$SMOKE"
       - name: Cost guard after deploy
         if: always()
-        run: node scripts/cost-guard.js
+        run: target/release/zc guard

@@ -1,0 +1,17 @@
+[package]
+name = "zc-wasm"
+description = "WebAssembly build of zc-core for the Makers Cloud Functions (JSON in, JSON out ABI)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+zc-core = { path = "../zc-core" }
+serde_json.workspace = true
+
+[dev-dependencies]
+zc-core = { path = "../zc-core", features = ["testkit"] }

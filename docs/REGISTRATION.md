@@ -5,8 +5,8 @@ effect". The gateway therefore admits a provider only when **an operator** has r
 from the consoles in `config/provider-evidence.json` (git-ignored). The evidence:
 
 - expires **7 days** after `verified_at`. After that, routing to that provider stops (fail closed). Re-attest weekly.
-- is bundled into the deploy artifact by `scripts/build-makers.js` (`PROVIDER_EVIDENCE_JSON` env var overrides it).
-- is checked by `npm run preflight -- --online` before any deploy.
+- is bundled into the deploy artifact by `zc build` (`PROVIDER_EVIDENCE_JSON` env var overrides it).
+- is checked by `zc preflight --online` before any deploy.
 
 Start from `config/provider-evidence.example.json`. Timestamps are ISO-8601 UTC.
 
@@ -49,7 +49,8 @@ That stack creates the deployer and auditor CAM users, the explicit spend-deny p
    ```bash
    openssl rand -hex 24 > .ignore/gateway-client-token && chmod 600 .ignore/gateway-client-token
    echo 'permenent_key=<Makers console -> Models -> API key>' >> local.env   # Makers Models key
-   scripts/deploy.sh check        # lists anything still missing, no cloud calls
+   npm ci --ignore-scripts        # typescript (dev only); Rust is pinned by rust-toolchain.toml
+   scripts/deploy.sh check        # lists anything still missing (incl. cargo, wasm32 target, tsc), no cloud calls
    scripts/deploy.sh all          # guardrails (root key, once) -> safe preview -> live preview
    CONFIRM_ZERO_COST=yes scripts/deploy.sh production
    scripts/gh-secrets.sh          # CI secrets/variables (never the root key)
@@ -57,7 +58,7 @@ That stack creates the deployer and auditor CAM users, the explicit spend-deny p
    Notes:
    - The Makers API is only served in region `ap-singapore`; the scripts pin it.
    - The Makers console **Settings → API Token** is a different (platform) token. It is not needed; delete it if you created one.
-   - Evidence is bundled into the deploy artifact by `scripts/build-makers.js` (Makers env values are limited to 1000 chars), so re-attesting means editing `config/provider-evidence.json` and redeploying (see [OPERATIONS.md](OPERATIONS.md)).
+   - Evidence is bundled into the deploy artifact by `zc build` (Makers env values are limited to 1000 chars), so re-attesting means editing `config/provider-evidence.json` and redeploying (see [OPERATIONS.md](OPERATIONS.md)).
 8. Follow `docs/RELEASE_GATES.md`, starting at Gate 1.
 
 ## B. Alibaba Cloud Model Studio (fallback, optional)

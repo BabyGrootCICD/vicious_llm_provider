@@ -4,7 +4,7 @@ Provider: `tencentcloudstack/tencentcloud ~> 1.83.46`. Requires Terraform ≥ 1.
 
 | Object | Kind | Purpose |
 |---|---|---|
-| `data.external.preflight` + `terraform_data.zero_cost_gate` | gate | Runs `scripts/preflight.js --online`. If it fails, every plan and apply fails before any cloud write |
+| `data.external.preflight` + `terraform_data.zero_cost_gate` | gate | Runs `target/release/zc preflight --terraform --online` (Rust). If it fails, every plan and apply fails before any cloud write |
 | `tencentcloud_makers_project.this` | resource | Makers project (`channel=Custom`, `code_provider=Upload`, `area=overseas`) |
 | `tencentcloud_makers_project_envs.this` | resource | Runtime env vars (token hashes, live flags, provider keys) |
 | `action.tencentcloud_makers_deployment.preview` / `.production` | action | Uploads `build/makers/` and starts a build. Runs **only** when invoked explicitly |
@@ -36,5 +36,5 @@ scripts/iac.sh destroy                     # tear down
 
 ## Notes
 - **State holds secrets.** Env var values (API keys) are stored in `terraform.tfstate`. It is local and git-ignored; keep it at mode 0600.
-- Makers env values are limited to 1000 characters, so operator evidence is **bundled into the artifact** (`src/evidence.generated.js`) by `scripts/build-makers.js`, not passed as an env var. Re-attest evidence every 7 days and redeploy, or routing stops (fail closed).
+- Makers env values are limited to 1000 characters, so operator evidence is **bundled into the artifact** (`src/evidence.generated.ts`) by `zc build`, not passed as an env var. Re-attest evidence every 7 days and redeploy, or routing stops (fail closed).
 - Each deployment uses Makers Free build quota. Deploy deliberately.

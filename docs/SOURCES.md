@@ -28,6 +28,9 @@
 | `cloudFunctions.nodejs.maxDuration` is deprecated; use `cloudFunctions.maxDuration` | Makers builder log |
 | Edge Functions go live shortly after Cloud Functions on a new deployment | smoke tests |
 | CAM service prefix for billing is `finance` (not `billing`); there is no `cbs` service (`cvm:*` covers disks) | `InvalidParameter.ActionServiceNotExist`, validated with temporary policies |
+| Makers Cloud Functions run Node.js 20 and accept a WebAssembly module compiled at runtime (`new WebAssembly.Module`), so the Rust core runs there as wasm; Edge Functions are JavaScript-only. There is no Rust runtime | Platform docs (runtimes) plus the `rust-port` preview deploy |
+| The Makers function bundler only includes **statically visible** imports: `import(variable)` left `@edgeone/pages-blob` out of the deployment, so the ledger was null and every chat failed closed with 503 `ZERO_COST_BILLING_UNVERIFIED`. The import must be a literal; `zc build` checks this | `rust-port` preview deploy, 2026-11-29 |
+| V8's `Date.parse` accepts non-dates such as `"ap-southeast-1"`. The old JS evidence check was fail-open there; the Rust core parses strict ISO-8601 only | Differential test JS vs wasm (2026-11-29) |
 
 ## Unverified (treated as unsafe)
 - A reported Makers commercialization notice dated Nov 2026 (forum post only; no official source found). Covered by the pricing-drift check.

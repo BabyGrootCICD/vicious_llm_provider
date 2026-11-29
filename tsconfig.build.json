@@ -1,0 +1,15 @@
+{
+  // Emit the Makers runtime (Node 20 Cloud Functions, V8 Edge Functions) as plain JavaScript.
+  // Used by `zc build`; the output lands in build/makers/ next to config/ and edgeone.json.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "outDir": "build/makers",
+    "rootDir": ".",
+    "sourceMap": false,
+    "declaration": false,
+    "removeComments": false
+  },
+  "include": ["src", "providers", "cloud-functions", "edge-functions"]
+}

@@ -8,14 +8,14 @@ backstop for everything else.
 ## Layers (outermost first)
 | # | Control | Stops | Where |
 |---|---|---|---|
-| 1 | **Capped virtual/prepaid card** (limit ≤ USD 5, no auto top-up) | The absolute worst case, including mistakes made with the root key or in the console | Your bank or card issuer; recorded in evidence; enforced by `src/policy.js` |
+| 1 | **Capped virtual/prepaid card** (limit ≤ USD 5, no auto top-up) | The absolute worst case, including mistakes made with the root key or in the console | Your bank or card issuer; recorded in evidence; enforced by `crates/zc-core/src/policy.rs` |
 | 2 | **Makers Free plan**: "Features pause when quotas are exhausted" | Usage overage | Tencent (verified by the cost guard every run) |
 | 3 | **Deployer / auditor CAM users** with allow-lists + **explicit deny** on plan purchase/upgrade/renew/quota APIs, paid compute/storage/network/AI services, `cam:*` and `sts:AssumeRole` | This repo or its keys buying anything. Explicit deny wins even if a broad policy is attached later | `main.tf` |
 | 4 | **Root key only for this stack.** The Makers stack refuses to run without the deployer key | Accidental use of root | `scripts/iac.sh` |
-| 5 | **Cost guard** (auditor key, read-only): every plan is `plan-free` with auto-renew off, zones are on free plans, **month-to-date bill = 0**; any API error fails | Drift and unexpected charges. It runs before every plan/apply/deploy (also inside Terraform's gate) | `scripts/cost-guard.js` |
+| 5 | **Cost guard** (auditor key, read-only): every plan is `plan-free` with auto-renew off, zones are on free plans, **month-to-date bill = 0**; any API error fails | Drift and unexpected charges. It runs before every plan/apply/deploy (also inside Terraform's gate) | `zc guard` (`crates/zc-cli/src/cost_guard.rs`) |
 | 6 | **Hourly kill switch** (GitHub Actions): on guard FAIL, deletes the Makers project through the Makers API | Ongoing consumption after drift | `.github/workflows/cost-guard.yml` |
 | 7 | Budget alert at ≥ 0.01 | You find out | `tencentcloud_billing_budget` |
-| 8 | Gateway ledger capped at 80% of free quota | Quota exhaustion | `src/budget.js` |
+| 8 | Gateway ledger capped at 80% of free quota | Quota exhaustion | `crates/zc-core/src/budget.rs` |
 
 ## Steps
 1. Get a **virtual or prepaid card with a hard limit of USD 5 or less** (the USD 1.00 pre-authorization needs ≥ 1) and no auto top-up. Bind it under *Complete Account Information*.

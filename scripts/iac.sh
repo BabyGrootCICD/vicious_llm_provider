@@ -28,6 +28,12 @@ APPROVE=(); [[ "${ZC_AUTO_APPROVE:-}" == "1" ]] && APPROVE=(-auto-approve)
 gr() { terraform -chdir="$GR_DIR" "$@"; }
 die() { echo "BLOCKED: $*" >&2; exit 1; }
 require() { command -v "$1" >/dev/null 2>&1 || die "$1 is not installed ($2)"; }
+# Rust tooling (preflight, cost guard, artifact build). Rebuilt when sources changed (fast no-op otherwise).
+ZC="$ROOT/target/release/zc"
+ensure_zc() {
+  require cargo "Rust toolchain: https://rustup.rs (plus: rustup target add wasm32-unknown-unknown)"
+  cargo build --quiet --release -p zc-cli --manifest-path "$ROOT/Cargo.toml" || die "building zc failed"
+}
 
 # Parse KEY=VALUE files WITHOUT executing them. Never echoes values.
 read_kv() { # file key -> value
@@ -86,9 +92,9 @@ use_creds() { # root | deployer : sets TENCENTCLOUD_SECRET_* for Terraform
 }
 
 gate_offline() {
-  require node "Node.js 22+"
-  echo "== gate: offline tests"
-  (cd "$ROOT" && npm test --silent >/dev/null) || die "tests failed (run npm test)"
+  require node "Node 24+ (runs the TypeScript tests directly)"
+  echo "== gate: offline tests (cargo test + TypeScript tests)"
+  (cd "$ROOT" && npm test --silent >/dev/null 2>&1) || die "tests failed (run npm test)"
   echo "== gate: policy-as-code (OPA + Conftest)"
   require conftest "brew install conftest"; require opa "brew install opa"
   (cd "$ROOT" && opa test policies/ >/dev/null && conftest test config/policy.json edgeone.json config/model-registry.json -p policies/ >/dev/null) \
@@ -98,7 +104,7 @@ gate_offline() {
 gate() {
   gate_offline
   echo "== gate: preflight (evidence + official pricing pages + cost guard)"
-  (cd "$ROOT" && node scripts/preflight.js --online) || die "preflight failed"
+  (cd "$ROOT" && "$ZC" preflight --online) || die "preflight failed"
 }
 
 require_tf() {
@@ -126,7 +132,7 @@ deploy() {
   gate
   require_tf "$TF_DIR"; use_creds deployer
   echo "== build artifact"
-  (cd "$ROOT" && node scripts/build-makers.js)
+  (cd "$ROOT" && "$ZC" build)
   echo "== make sure project + env vars match the config"
   tf apply -input=false ${APPROVE[@]+"${APPROVE[@]}"}
   echo "== deploy ($env)"
@@ -138,6 +144,7 @@ deploy() {
 
 load_secrets
 cmd="${1:-help}"
+case "$cmd" in help|-h|--help) ;; *) ensure_zc ;; esac
 case "$cmd" in
   guardrails-init) require_tf "$GR_DIR"; gr init ;;
   guardrails-plan) gate_offline; require_tf "$GR_DIR"; use_creds root; gr plan -input=false ;;
@@ -150,8 +157,8 @@ case "$cmd" in
   deploy-production)
     [[ "${CONFIRM_ZERO_COST:-}" == "yes" ]] || die "set CONFIRM_ZERO_COST=yes after completing docs/RELEASE_GATES.md"
     deploy production ;;
-  guard) shift; node "$ROOT/scripts/cost-guard.js" "$@" ;;
-  emergency-stop) node -e "import('$ROOT/scripts/cost-guard.js').then(async m => console.log('deleted', await m.emergencyStop()))" ;;
+  guard) shift; "$ZC" guard "$@" ;;
+  emergency-stop) "$ZC" emergency-stop ;;
   status) require_tf "$TF_DIR"; use_creds deployer; tf apply -input=false -refresh-only -auto-approve >/dev/null; tf output -json deployments ;;
   destroy) require_tf "$TF_DIR"; use_creds deployer; tf destroy -input=false ;;
   *) sed -n '2,21p' "$0"; exit 1 ;;

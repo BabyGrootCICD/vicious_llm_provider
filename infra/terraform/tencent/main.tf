@@ -26,12 +26,12 @@ locals {
 }
 
 # ---------------------------------------------------------------------------
-# Gate: the same preflight as `npm run preflight -- --online` (policy, registry,
+# Gate: the same Rust preflight as `zc preflight --online` (policy, registry,
 # edgeone.json, fresh evidence, live official pricing pages). Any failure makes
 # every plan/apply fail before a single cloud write.
 # ---------------------------------------------------------------------------
 data "external" "preflight" {
-  program = ["node", "${local.repo_root}/scripts/preflight.js", "--terraform", "--online"]
+  program = ["${local.repo_root}/target/release/zc", "preflight", "--terraform", "--online", "--root", local.repo_root]
 }
 
 resource "terraform_data" "zero_cost_gate" {

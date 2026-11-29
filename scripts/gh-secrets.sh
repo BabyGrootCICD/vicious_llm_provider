@@ -16,6 +16,8 @@ die() { echo "BLOCKED: $*" >&2; exit 1; }
 command -v gh >/dev/null || die "install the GitHub CLI: brew install gh"
 gh auth status >/dev/null 2>&1 || die "run: gh auth login"
 REPO="${GH_REPO:-$(gh repo view --json nameWithOwner -q .nameWithOwner)}"
+ZC="$ROOT/target/release/zc"
+[[ -x "$ZC" ]] || cargo build --quiet --release -p zc-cli --manifest-path "$ROOT/Cargo.toml" || die "building zc failed (install Rust: https://rustup.rs)"
 
 kv() { # file key -> value (KEY=VALUE, optional quotes), without executing the file
   [[ -f "$1" ]] || return 0
@@ -32,8 +34,8 @@ put_var() { gh variable set "$1" --repo "$REPO" --body "$2" >/dev/null; echo "va
 evidence() {
   local f="$ROOT/config/provider-evidence.json"
   [[ -f "$f" ]] || die "config/provider-evidence.json missing"
-  node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$f" || die "evidence is not valid JSON"
-  put_secret PROVIDER_EVIDENCE_JSON "$(node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))))' "$f")"
+  local min; min="$("$ZC" json-min "$f")" || die "evidence is not valid JSON"
+  put_secret PROVIDER_EVIDENCE_JSON "$min"
 }
 
 all() {

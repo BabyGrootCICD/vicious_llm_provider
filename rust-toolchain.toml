@@ -1,0 +1,6 @@
+# Pinned Rust toolchain (rustup installs it on first use, locally and in CI).
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

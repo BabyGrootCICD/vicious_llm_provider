@@ -1,8 +1,29 @@
 # All cloud changes go through Terraform via scripts/iac.sh, which runs every gate first.
-.PHONY: test policy-test conftest gate preflight build tf-init tf-plan tf-apply deploy-preview deploy-production status destroy dev
+.PHONY: test test-rust test-ts typecheck lint wasm zc policy-test conftest gate preflight build tf-init tf-plan tf-apply deploy-preview deploy-production status destroy dev
 
-test:
-	npm test
+ZC := target/release/zc
+
+test: test-rust test-ts
+
+test-rust:
+	cargo test --workspace
+
+test-ts: wasm
+	node --test "tests/**/*.test.ts"
+
+typecheck:
+	npx tsc -p tsconfig.json
+
+lint:
+	cargo fmt --all --check
+	cargo clippy --workspace --all-targets -- -D warnings
+	npx tsc -p tsconfig.json
+
+zc:
+	cargo build --release -p zc-cli
+
+wasm: zc
+	$(ZC) build-wasm
 
 policy-test:
 	opa test policies/ -v
@@ -10,14 +31,14 @@ policy-test:
 conftest:
 	conftest test config/policy.json edgeone.json config/model-registry.json -p policies/
 
-preflight:
-	node scripts/preflight.js --online
+preflight: zc
+	$(ZC) preflight --online
 
 gate:
 	scripts/iac.sh gate
 
-build:
-	node scripts/build-makers.js
+build: zc
+	$(ZC) build
 
 tf-init:
 	scripts/iac.sh init
