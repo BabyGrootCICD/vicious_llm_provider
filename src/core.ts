@@ -116,3 +116,22 @@ export const servableModels = (a: { policy: unknown; registry: unknown; evidence
 export const dailyReport = (a: { policy: unknown; registry: unknown; evidence: unknown; env: Record<string, unknown>; ledger_configured: boolean; now: number }): DailyReport =>
   call('daily_report', { ...a, env: liveEnv(a.env) });
 export const coreVersion = (): string => call('version');
+
+// ---- free tier (crates/zc-core/src/free_tier.rs) --------------------------------------
+export type FreeTierResource = 'model_tokens' | 'edge_executions' | 'cloud_executions' | 'kv_bytes' | 'blob_bytes';
+export interface FreeTierConstants { flag_key: string; legacy_tokens_key: string; legacy_migrated_key: string; resources: FreeTierResource[] }
+export interface Renewal { renewed: boolean; paused: boolean; reason: string; cycle_start: string; next_reset: string }
+let constantsCache: FreeTierConstants | null = null;
+export function freeTierConstants(): FreeTierConstants {
+  if (!constantsCache) constantsCache = call<FreeTierConstants>('free_tier_constants');
+  return constantsCache;
+}
+export const freeTierKey = (policy: unknown, resource: FreeTierResource, now: number): string => call('free_tier_key', { policy, resource, now });
+export const freeTierCount = (policy: unknown, resource: FreeTierResource, raw: unknown):
+  { ok: true; new: number; exhausted: boolean } | { ok: false } => call('free_tier_count', { policy, resource, raw: raw ?? null });
+export const freeTierExhausted = (policy: unknown, resource: FreeTierResource, used: number): boolean => call('free_tier_exhausted', { policy, resource, used });
+export const freeTierPauseFlag = (policy: unknown, resource: FreeTierResource, now: number): JsonObject => call('free_tier_pause_flag', { policy, resource, now });
+export const freeTierRenewal = (policy: unknown, flag: unknown, used: Record<string, unknown>, now: number): Renewal =>
+  call('free_tier_renewal', { policy, flag: flag ?? null, used, now });
+export const usageReport = (policy: unknown, used: Record<string, unknown>, flag: unknown, now: number): JsonObject =>
+  call('usage_report', { policy, used, flag: flag ?? null, now });

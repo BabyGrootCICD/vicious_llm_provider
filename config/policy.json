@@ -35,12 +35,26 @@
     "platform": "edgeone-makers",
     "required_plan": "free",
     "resources": {
-      "edge_functions": true,
+      "edge_functions": false,
       "cloud_functions": true,
       "sandbox": false,
       "models": true,
       "kv": false,
       "blob": true
+    }
+  },
+  "free_tier": {
+    "_comment": "Tencent EdgeOne Makers free edition, read from the official limits page on 2026-12-04. Every resource must stay under limit x billing.budget_safety_ratio; limits may be lowered here, never raised above the official values (enforced in crates/zc-core/src/free_tier.rs). Monthly cycles start on cycle_anchor_day at cycle_anchor_hour_utc (clamped in short months). The service was activated on 2026-11-28 (Beijing time); anchoring on the 29th 00:00 UTC makes the gateway reset after Tencent, never before.",
+    "source": "https://pages.edgeone.ai/document/limits-and-quotas",
+    "verified_at": "2026-12-04",
+    "cycle_anchor_day": 29,
+    "cycle_anchor_hour_utc": 0,
+    "resources": {
+      "model_tokens": { "limit": 500000, "period": "monthly" },
+      "edge_executions": { "limit": 3000000, "period": "monthly" },
+      "cloud_executions": { "limit": 1000000, "period": "monthly" },
+      "kv_bytes": { "limit": 1073741824, "period": "none" },
+      "blob_bytes": { "limit": 1073741824, "period": "none" }
     }
   },
   "providers": {
@@ -49,10 +63,6 @@
       "enabled": true,
       "service": "makers-models",
       "hard_quota_required": true,
-      "quota": {
-        "tokens": 500000,
-        "renews": false
-      },
       "allowed_models": [
         "@makers/deepseek-v4-flash"
       ]

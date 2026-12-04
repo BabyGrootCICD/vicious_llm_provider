@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Zero-cost chat</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar" aria-label="Conversations">
+      <button id="new-chat" class="primary wide" type="button">+ New chat</button>
+      <ul id="chat-list" class="chat-list"></ul>
+      <details class="settings">
+        <summary>Settings</summary>
+        <label>System prompt
+          <textarea id="set-system" rows="3"></textarea>
+        </label>
+        <label>Max reply tokens <span class="hint">(gateway cap 2048)</span>
+          <input id="set-max" type="number" min="16" max="2048" step="16">
+        </label>
+        <label class="row"><input id="set-think" type="checkbox"> Reasoning ("thinking") — uses more tokens</label>
+        <p class="hint">Chats are stored only in this browser.</p>
+      </details>
+    </aside>
+
+    <main class="main">
+      <section id="usage" class="usage" aria-labelledby="usage-title">
+        <div class="usage-head">
+          <h2 id="usage-title">Free tier this cycle</h2>
+          <span id="cycle" class="hint"></span>
+          <button id="usage-refresh" class="ghost" type="button" title="Refresh usage">↻</button>
+        </div>
+        <div id="paused" class="paused" hidden>
+          <div>
+            <strong>Paused.</strong> <span id="paused-text"></span>
+          </div>
+          <button id="renewal" class="primary" type="button">Check renewal</button>
+          <p id="renewal-result" class="hint" role="status"></p>
+        </div>
+        <div id="meters" class="meters"></div>
+        <p class="hint small">Hard stop at <span id="ratio">80%</span> of each official free limit.
+          Source: <a id="source" href="https://pages.edgeone.ai/document/limits-and-quotas" target="_blank" rel="noopener noreferrer">EdgeOne Makers limits</a>.</p>
+      </section>
+
+      <section id="messages" class="messages" aria-live="polite"></section>
+
+      <form id="composer" class="composer">
+        <textarea id="input" rows="2" placeholder="Message… (Enter to send, Shift+Enter for a new line)" required></textarea>
+        <button id="send" class="primary" type="submit">Send</button>
+        <button id="stop" class="ghost" type="button" hidden>Stop</button>
+      </form>
+    </main>
+  </div>
+</body>
+</html>

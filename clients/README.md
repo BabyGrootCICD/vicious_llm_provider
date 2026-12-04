@@ -56,4 +56,6 @@ export ZC_LLM_URL=https://zero-cost-serverless-llm.edgeone.dev/v1
 
 **Python / JS SDKs**: `OpenAI(base_url=ZC_LLM_URL, api_key=ZC_LLM_KEY)` with `model="deepseek-v4-flash"`.
 
-**Quota warning:** an agent resends the whole conversation on every step. A session with 20 steps and 20k tokens of context uses about 400k tokens, which is the gateway's entire cap (80% of the 500k free tokens). When the cap is reached the gateway returns 503 `ZERO_COST_CAPACITY_EXHAUSTED`, and nothing is billed. Keep sessions short, and paste only the scan output you need.
+**Quota warning:** an agent resends the whole conversation on every step. A session with 20 steps and 20k tokens of context uses about 400k tokens, which is the gateway's entire monthly cap (80% of the 500k free tokens a month). When the cap is reached the gateway pauses and returns 503 `ZERO_COST_CAPACITY_EXHAUSTED`, and nothing is billed. Keep sessions short, and paste only the scan output you need.
+
+Check what is left with `curl -s -H "authorization: Bearer $ZC_LLM_KEY" $ZC_LLM_URL/usage`. After the cycle resets (the 29th, 00:00 UTC), resume a paused gateway with `curl -X POST -H "authorization: Bearer $ZC_LLM_KEY" $ZC_LLM_URL/renewal-check`. Step-by-step aider and opencode setup: [README](../README.md#use-it-as-a-cli-agent).

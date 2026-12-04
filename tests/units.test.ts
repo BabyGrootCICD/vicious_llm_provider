@@ -5,7 +5,7 @@ import { createBudget, MemoryStore, estimateTokens, blobStoreAdapter } from '../
 import { validateChatRequest } from '../src/core.ts';
 import { meterSse, readJsonBody } from '../src/http.ts';
 import { sseStream } from '../providers/mock.ts';
-import { livePolicy, validEvidence, basePolicy } from './helpers.ts';
+import { livePolicy, validEvidence, basePolicy, NOW } from './helpers.ts';
 import { fileStore, isUnreachable, localFallbackPolicy } from '../clients/failover-proxy.ts';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -47,16 +47,18 @@ test('budget: no store / corrupt ledger -> ledger_unavailable', async () => {
   const p = livePolicy();
   assert.equal((await createBudget({ store: null, policy: p }).reserve('tencent', 'm', 1)).reason, 'ledger_unavailable');
   const s = new MemoryStore();
-  await s.put('budget/tencent/lifetime', 'garbage');
-  assert.equal((await createBudget({ store: s, policy: p }).reserve('tencent', 'm', 1)).reason, 'ledger_unavailable');
+  await s.put('budget/tencent/model_tokens/2026-10-29', 'garbage');
+  assert.equal((await createBudget({ store: s, policy: p }).reserve('tencent', 'm', 1, NOW)).reason, 'ledger_unavailable');
 });
 
-test('budget: monthly key when quota renews', async () => {
+test('budget: tokens are counted per free-tier cycle (anchor day 29, 00:00 UTC)', async () => {
   const p = livePolicy();
-  p.providers.tencent.quota.renews = true;
   const s = new MemoryStore();
-  await createBudget({ store: s, policy: p }).reserve('tencent', 'm', 5, Date.parse('2026-11-28T00:00:00Z'));
-  assert.equal(await s.get('budget/tencent/2026-11'), 5);
+  const b = createBudget({ store: s, policy: p });
+  await b.reserve('tencent', 'm', 5, Date.parse('2026-11-28T23:59:59Z'));
+  await b.reserve('tencent', 'm', 7, Date.parse('2026-11-29T00:00:00Z'));
+  assert.equal(await s.get('budget/tencent/model_tokens/2026-10-29'), 5);
+  assert.equal(await s.get('budget/tencent/model_tokens/2026-11-29'), 7);
 });
 
 test('blob adapter maps to @edgeone/pages-blob get/set', async () => {
@@ -139,7 +141,8 @@ test('handleChat turns an unexpected exception into a JSON 500, never a crash', 
   const { makeDeps, chatRequest, simpleBody } = await import('./helpers.ts');
   const deps = await makeDeps();
   deps.logSink = () => {};
-  deps.policy = new Proxy(deps.policy, { get(t, k) { if (k === 'limits') throw new RangeError('kaboom'); return t[k]; } });
+  // Throw after metering (which serialises the policy and would fail closed with 503 instead).
+  deps.registry = new Proxy(deps.registry, { get(t, k) { if (k === 'toJSON') throw new RangeError('kaboom'); return t[k]; } });
   const res = await handleChat(chatRequest(simpleBody()), deps);
   assert.equal(res.status, 500);
   const j = await res.json();

@@ -8,7 +8,7 @@
     },
     {
       "url": "https://pages.edgeone.ai/document/limits-and-quotas",
-      "required": ["500,000"],
+      "required": ["500,000 tokens/month", "3 million /month", "1 million /month", "1 GB"],
       "forbidden": []
     },
     {

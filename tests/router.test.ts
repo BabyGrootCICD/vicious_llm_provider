@@ -104,7 +104,7 @@ test('ledger unreadable -> fail closed', async () => {
 
 test('budget at safety ratio -> provider skipped', async () => {
   const store = new MemoryStore();
-  await store.put('budget/tencent/lifetime', 400_000); // 80% of 500k
+  await store.put('budget/tencent/model_tokens/2026-10-29', 400_000); // 80% of 500k
   const deps = await makeDeps({ store });
   const r = await route(deps);
   assert.equal(r.provider, 'alibaba');
@@ -113,7 +113,7 @@ test('budget at safety ratio -> provider skipped', async () => {
 
 test('all budgets exhausted -> 503', async () => {
   const store = new MemoryStore();
-  await store.put('budget/tencent/lifetime', 400_000);
+  await store.put('budget/tencent/model_tokens/2026-10-29', 400_000);
   await store.put('budget/alibaba/qwen-test', 800_000);
   const deps = await makeDeps({ store });
   assert.equal((await route(deps)).code, EXHAUSTED);
@@ -161,9 +161,9 @@ test('successful call reserves tokens in the ledger', async () => {
   const deps = await makeDeps();
   const r = await route(deps);
   assert.ok(r.ticket.reserved > 0);
-  assert.equal(await deps.store.get('budget/tencent/lifetime'), r.ticket.reserved);
+  assert.equal(await deps.store.get('budget/tencent/model_tokens/2026-10-29'), r.ticket.reserved);
   await deps.budget.settle(r.ticket, 12);
-  assert.equal(await deps.store.get('budget/tencent/lifetime'), 12);
+  assert.equal(await deps.store.get('budget/tencent/model_tokens/2026-10-29'), 12);
 });
 
 test('mock provider factory stays network-free', () => {

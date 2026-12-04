@@ -11,5 +11,5 @@
     "declaration": false,
     "removeComments": false
   },
-  "include": ["src", "providers", "cloud-functions", "edge-functions"]
+  "include": ["src", "providers", "cloud-functions"]
 }

@@ -10,15 +10,30 @@ Production is `https://zero-cost-serverless-llm.edgeone.dev`.
 | Before every deploy | Gates run automatically | `scripts/iac.sh gate` (manually) |
 | Hourly (CI) | Cost guard; on FAIL it deletes the Makers project | `.github/workflows/cost-guard.yml` |
 | Daily 03:00 (Makers schedule) | Evidence expiry and ledger health | `/internal/daily-check` |
-| Whenever you like | Token usage | Makers console → Usage; `scripts/iac.sh guard` (= `target/release/zc guard`) |
+| Whenever you like | Free-tier usage | Chat page meters; `GET /v1/usage`; Makers console → Usage (the authority); `scripts/iac.sh guard` (= `target/release/zc guard`) |
+| After a pause, once the cycle resets (29th, 00:00 UTC) | Resume the gateway | **Check renewal** on the chat page, or `POST /v1/renewal-check` |
 
 If the evidence goes stale, the gateway stops routing on its own (`ZERO_COST_BILLING_UNVERIFIED`) and preflight blocks deploys. That is the intended fail-closed behavior, not an outage to work around.
 
-## Token budget
-- The account quota is 500,000 Makers model tokens, shared across all projects, and possibly one-time. The gateway ledger stops at **400,000** (80%).
+## Free-tier budget
+- Policy: the official limits page (https://pages.edgeone.ai/document/limits-and-quotas, read 2026-12-04), in
+  `config/policy.json` → `free_tier`. Each resource stops at 80% of its free limit: model tokens 400k / 500k a month,
+  Cloud Function executions 800k / 1M a month, Edge Function executions 2.4M / 3M a month (none deployed),
+  KV 0.8 / 1 GB (not used), Blob 0.8 / 1 GB.
+- Cycles start on the 29th at 00:00 UTC (`free_tier.cycle_anchor_day`), one day after the service was activated
+  (2026-11-28), so the gateway resets after Tencent, never before. If the console shows a different reset date, set
+  the anchor to the day after it.
+- The counts are self-metered. Every Cloud Function call (including 401s) adds one execution. The Makers console
+  **Usage** tab is the authority, so compare them now and then.
+- When a stop is reached, the gateway pauses itself (ledger key `disabled/free-tier`). Chat returns 503
+  `ZERO_COST_CAPACITY_EXHAUSTED` naming the resource. `/v1/usage` keeps working. Nothing resumes automatically:
+  after the reset, **Check renewal** (or `POST /v1/renewal-check`) clears the pause, and only if the new cycle has
+  started and every resource is below its stop.
+- The old lifetime token counter (`budget/tencent/lifetime`) is carried once into the first cycle's counter. This
+  overcounts, which is the safe direction.
 - Usage so far (2026-11-29): about 1.5k tokens (smoke tests plus a few manual calls).
 - Reasoning is off by default (`limits.default_thinking: "disabled"`). Measured: the same prompt costs 47 tokens with reasoning and 8 without. Clients can opt in per request with `"thinking":{"type":"enabled"}`.
-- When the cap is hit, every chat returns 503 `ZERO_COST_CAPACITY_EXHAUSTED`. Nothing is billed. Do **not** raise `providers.tencent.quota.tokens` above the documented quota.
+- When the cap is hit, every chat returns 503 `ZERO_COST_CAPACITY_EXHAUSTED`. Nothing is billed. Limits can be lowered in `free_tier.resources`, never raised above the official values (the Rust policy check and Conftest reject it).
 
 ## Deploy, roll back, stop
 ```bash
@@ -45,9 +60,9 @@ In GitHub: Actions → `preflight-check-deploy` → *Run workflow* → target `p
 ## Troubleshooting
 | Symptom | Cause / fix |
 |---|---|
-| 503 `ZERO_COST_CAPACITY_EXHAUSTED` | Quota cap reached, provider disabled, or `TENCENT_LIVE=false`. Check the Usage tab and `/v1/models` |
+| 503 `ZERO_COST_CAPACITY_EXHAUSTED` | Paused on a free-tier stop (the message names the resource; `GET /v1/usage` shows `paused`), provider disabled, or `TENCENT_LIVE=false`. After the reset: `POST /v1/renewal-check` |
 | 503 `ZERO_COST_BILLING_UNVERIFIED` | Evidence stale or the ledger is unreadable. Re-attest and redeploy. Right after a code change, check that `src/runtime.ts` still imports `@edgeone/pages-blob` with a literal specifier (`zc build` refuses otherwise) |
-| `/health` 404 right after a deploy | Edge Functions go live a little after Cloud Functions; `zc smoke` retries for 60 s |
+| `/health` 404 right after a deploy | Functions can take a moment to go live after a deploy; `zc smoke` retries for 60 s |
 | Every route 404 / "site does not exist" | Production was never deployed, or `dist_type` is not `Zip` |
 | 401 | Wrong or missing bearer token (`.ignore/gateway-client-token`) |
 | 400 `Unsupported field` | The client sent a field outside the allowlist in `crates/zc-core/src/validate.rs` (cost safety); add it only if it cannot spend money |

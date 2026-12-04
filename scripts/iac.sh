@@ -67,8 +67,16 @@ load_secrets() {
   # The auditor key is exported for preflight/cost guard (also read by Terraform's external gate).
   export ZC_AUDITOR_SECRET_ID ZC_AUDITOR_SECRET_KEY ZC_DEPLOYER_SECRET_ID ZC_DEPLOYER_SECRET_KEY
   export ZC_MAKERS_ZONE_ID="${ZC_MAKERS_ZONE_ID:-$(read_kv "$TF_DIR/terraform.tfvars" makers_zone_id)}"
+  # One hash per .ignore/*-client-token file (gateway-client-token first): e.g. the CLI token and
+  # the chat page's web-client-token, each revocable by deleting its file and redeploying.
   if [[ -z "${TF_VAR_gateway_token_sha256:-}" && -f "$ROOT/.ignore/gateway-client-token" ]]; then
-    TF_VAR_gateway_token_sha256="$(tr -d '\n' < "$ROOT/.ignore/gateway-client-token" | shasum -a 256 | cut -d' ' -f1)"
+    local f hashes=()
+    for f in "$ROOT/.ignore/gateway-client-token" "$ROOT"/.ignore/*-client-token; do
+      [[ -f "$f" ]] || continue
+      [[ "$f" != "$ROOT/.ignore/gateway-client-token" || ${#hashes[@]} -eq 0 ]] || continue
+      hashes+=("$(tr -d '\r\n' < "$f" | shasum -a 256 | cut -d' ' -f1)")
+    done
+    TF_VAR_gateway_token_sha256="$(IFS=,; echo "${hashes[*]}")"
     export TF_VAR_gateway_token_sha256
   fi
 }

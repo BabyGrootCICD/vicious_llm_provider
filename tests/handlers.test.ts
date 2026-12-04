@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { handleChat, handleModels, handleHealth } from '../src/gateway.ts';
 import { buildDeps } from '../src/runtime.ts';
 import { sseStream } from '../providers/mock.ts';
-import { makeDeps, chatRequest, simpleBody, TOKEN, basePolicy, QUOTA } from './helpers.ts';
-import { onRequestGet as edgeHealth } from '../edge-functions/health.ts';
+import { makeDeps, chatRequest, simpleBody, TOKEN, basePolicy, QUOTA, TOKENS_KEY } from './helpers.ts';
+import { onRequest as cloudHealth } from '../cloud-functions/health.ts';
 import { dailyReport } from '../cloud-functions/internal/daily-check.ts';
 
 async function readAll(res) {
@@ -56,7 +56,7 @@ test('streaming success returns SSE and settles the ledger with reported usage',
   assert.match(text, /data: \[DONE\]/);
   assert.equal(deps.providers.tencent.calls[0].body.stream_options.include_usage, true);
   await new Promise((r) => setTimeout(r, 0));
-  assert.equal(await deps.store.get('budget/tencent/lifetime'), 12);
+  assert.equal(await deps.store.get(TOKENS_KEY), 12);
 });
 
 test('partial stream failure: no retry, no fallback', async () => {
@@ -66,7 +66,7 @@ test('partial stream failure: no retry, no fallback', async () => {
   await assert.rejects(readAll(res));
   assert.equal(deps.providers.tencent.calls.length, 1);
   assert.equal(deps.providers.alibaba.calls.length, 0);
-  const reserved = await deps.store.get('budget/tencent/lifetime');
+  const reserved = await deps.store.get(TOKENS_KEY);
   assert.ok(reserved > 12, 'broken stream keeps the full reservation');
 });
 
@@ -135,7 +135,7 @@ test('/v1/models lists only servable models', async () => {
 
 test('health endpoints', async () => {
   assert.equal(handleHealth().status, 200);
-  const r = edgeHealth();
+  const r = await cloudHealth({ request: new Request('http://x/health'), env: {} });
   assert.equal(r.status, 200);
   assert.equal((await r.json()).status, 'ok');
 });
