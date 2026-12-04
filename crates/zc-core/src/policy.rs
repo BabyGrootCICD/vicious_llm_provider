@@ -168,11 +168,11 @@ pub fn validate_policy(p: &Value) -> PolicyCheck {
             if !is_true(at(t, &["hard_quota_required"])) {
                 err("providers.tencent.hard_quota_required must be true".into());
             }
-            if !int(at(t, &["quota", "tokens"])).is_some_and(|n| n > 0) {
-                err("providers.tencent.quota.tokens must be a positive integer".into());
-            }
-            if !is_bool(at(t, &["quota", "renews"])) {
-                err("providers.tencent.quota.renews must be boolean".into());
+            if at(t, &["quota"]).is_some() {
+                err(
+                    "providers.tencent.quota is replaced by free_tier.resources.model_tokens"
+                        .into(),
+                );
             }
             if arr(at(t, &["allowed_models"])).is_none() {
                 err("providers.tencent.allowed_models must be an array".into());
@@ -287,6 +287,7 @@ pub fn validate_policy(p: &Value) -> PolicyCheck {
     if num(at(p, &["limits", "max_body_bytes"])).is_some_and(|n| n > 6_000_000.0) {
         err("limits.max_body_bytes exceeds the Cloud Functions 6 MB body limit".into());
     }
+    crate::free_tier::validate(p, &mut err);
 
     PolicyCheck {
         ok: errors.is_empty(),

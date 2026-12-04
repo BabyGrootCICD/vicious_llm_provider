@@ -7,6 +7,7 @@
 pub mod auth;
 pub mod budget;
 pub mod classify;
+pub mod free_tier;
 pub mod json;
 pub mod policy;
 pub mod routes;

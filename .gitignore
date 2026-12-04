@@ -29,3 +29,6 @@ local.env
 # Rust / TypeScript build outputs
 /target/
 src/core.wasm.generated.ts
+
+# Cloudflare wrangler local state
+.wrangler/

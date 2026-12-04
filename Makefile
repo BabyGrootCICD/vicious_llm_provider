@@ -13,11 +13,13 @@ test-ts: wasm
 
 typecheck:
 	npx tsc -p tsconfig.json
+	npx tsc -p web/tsconfig.json --noEmit
 
 lint:
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets -- -D warnings
 	npx tsc -p tsconfig.json
+	npx tsc -p web/tsconfig.json --noEmit
 
 zc:
 	cargo build --release -p zc-cli

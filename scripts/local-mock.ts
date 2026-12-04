@@ -4,7 +4,7 @@
 //   export MOCK_GATEWAY_TOKEN="$(openssl rand -hex 24)"; npm run dev
 import http from 'node:http';
 import { buildDeps } from '../src/runtime.ts';
-import { handleChat, handleModels, handleHealth } from '../src/gateway.ts';
+import { handleChat, handleModels, handleHealth, handleUsage, handleRenewalCheck } from '../src/gateway.ts';
 import { sha256Hex } from '../src/auth.ts';
 import { MemoryStore } from '../src/budget.ts';
 import { createMockProvider } from '../providers/mock.ts';
@@ -70,6 +70,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/health') response = handleHealth();
     else if (p === '/v1/models') response = await handleModels(request, deps);
     else if (p === '/v1/chat/completions') response = await handleChat(request, deps);
+    else if (p === '/v1/usage') response = await handleUsage(request, deps);
+    else if (p === '/v1/renewal-check') response = await handleRenewalCheck(request, deps);
     else response = new Response(JSON.stringify({ error: { message: 'Not found', type: 'invalid_request_error', code: 'not_found' } }), { status: 404, headers: { 'content-type': 'application/json' } });
     await sendWebResponse(res, response);
   } catch (e) {

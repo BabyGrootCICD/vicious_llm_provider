@@ -126,6 +126,63 @@ deny contains "routing.exhaustion must reject with 503" if {
 	input.routing.exhaustion.http_status != 503
 }
 
+# ---- free tier (mirrors crates/zc-core/src/free_tier.rs) ----
+# Official EdgeOne Makers free edition (https://pages.edgeone.ai/document/limits-and-quotas,
+# read 2026-12-04). Limits may be lowered in config/policy.json, never raised.
+official_free_tier := {
+	"model_tokens": {"limit": 500000, "period": "monthly"},
+	"edge_executions": {"limit": 3000000, "period": "monthly"},
+	"cloud_executions": {"limit": 1000000, "period": "monthly"},
+	"kv_bytes": {"limit": 1073741824, "period": "none"},
+	"blob_bytes": {"limit": 1073741824, "period": "none"},
+}
+
+deny contains "free_tier is required" if {
+	is_policy
+	not input.free_tier
+}
+
+deny contains "free_tier.source must be the official limits page" if {
+	is_policy
+	input.free_tier.source != "https://pages.edgeone.ai/document/limits-and-quotas"
+}
+
+deny contains msg if {
+	is_policy
+	input.free_tier
+	some r, o in official_free_tier
+	not input.free_tier.resources[r]
+	msg := sprintf("free_tier.resources.%s is required", [r])
+}
+
+deny contains msg if {
+	is_policy
+	some r, v in input.free_tier.resources
+	not official_free_tier[r]
+	msg := sprintf("unknown free_tier resource: %s", [r])
+}
+
+deny contains msg if {
+	is_policy
+	some r, v in input.free_tier.resources
+	o := official_free_tier[r]
+	v.limit > o.limit
+	msg := sprintf("free_tier.resources.%s.limit must not exceed the official %d", [r, o.limit])
+}
+
+deny contains msg if {
+	is_policy
+	some r, v in input.free_tier.resources
+	o := official_free_tier[r]
+	v.period != o.period
+	msg := sprintf("free_tier.resources.%s.period must be %s", [r, o.period])
+}
+
+deny contains "providers.tencent.quota is replaced by free_tier.resources.model_tokens" if {
+	is_policy
+	input.providers.tencent.quota
+}
+
 # ---- edgeone.json ----
 
 deny contains "edgeone.json must not configure agents (separate Agents/Sandbox quota)" if {

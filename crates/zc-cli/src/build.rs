@@ -24,12 +24,14 @@ pub const CONFIG_FILES: [&str; 3] = [
     "edgeone.json",
 ];
 /// Entry points that must exist in the artifact as JavaScript.
-pub const REQUIRED_JS: [&str; 6] = [
+pub const REQUIRED_JS: [&str; 8] = [
     "src/runtime.js",
     "cloud-functions/v1/models.js",
     "cloud-functions/v1/chat/completions.js",
+    "cloud-functions/v1/usage.js",
+    "cloud-functions/v1/renewal-check.js",
     "cloud-functions/internal/daily-check.js",
-    "edge-functions/health.js",
+    "cloud-functions/health.js",
     "src/core.wasm.generated.js",
 ];
 
@@ -196,12 +198,22 @@ pub fn verify_artifact(out: &Path) -> Result<(), String> {
         "clients",
         "crates",
         ".ignore",
+        // Free-tier policy: no Edge Functions (edge executions stay 0); the chat page is hosted
+        // on Cloudflare Pages, never in the Makers project.
+        "edge-functions",
+        "web",
         "config/provider-evidence.json",
         "config/provider-evidence.example.json",
     ] {
         if out.join(d).exists() {
             return Err(format!("{d} must not be uploaded"));
         }
+    }
+    // Free-tier policy: no KV namespace may be bound (KV storage stays 0).
+    let edgeone = std::fs::read_to_string(out.join("edgeone.json"))
+        .map_err(|e| format!("edgeone.json: {e}"))?;
+    if edgeone.to_ascii_lowercase().contains("\"kv") {
+        return Err("edgeone.json must not bind KV (free-tier policy meters kv_bytes as 0)".into());
     }
     // The Makers bundler only follows statically visible imports: the Blob SDK import must be a literal.
     let runtime = std::fs::read_to_string(out.join("src/runtime.js"))
