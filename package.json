@@ -1,14 +1,25 @@
 {
   "name": "zero-cost-serverless-llm",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "private": true,
-  "description": "Headless OpenAI-compatible LLM gateway on Tencent EdgeOne Makers Free with an Alibaba Model Studio free-quota-only fallback. Lifetime billing maximum: USD 0. Fails closed.",
+  "description": "Headless OpenAI-compatible LLM gateway on Tencent EdgeOne Makers Free. Decision core in Rust (WebAssembly in the functions, native in the zc CLI), runtime glue in TypeScript. Lifetime billing maximum: USD 0. Fails closed.",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "test": "node --test \"tests/**/*.test.js\"",
-    "preflight": "node scripts/preflight.js",
-    "dev": "node scripts/local-mock.js",
-    "proxy": "node clients/failover-proxy.js"
+    "build:zc": "cargo build --quiet --release -p zc-cli",
+    "build:wasm": "npm run build:zc && target/release/zc build-wasm",
+    "test": "cargo test --quiet --workspace && npm run build:wasm && node --test \"tests/**/*.test.ts\"",
+    "test:ts": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "preflight": "npm run build:zc && target/release/zc preflight",
+    "build": "npm run build:zc && target/release/zc build",
+    "dev": "node scripts/local-mock.ts",
+    "proxy": "node clients/failover-proxy.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
   }
 }

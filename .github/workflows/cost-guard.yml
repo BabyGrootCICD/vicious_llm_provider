@@ -1,0 +1,31 @@
+name: cost-guard
+# Hourly zero-spend check against the live Tencent account (read-only auditor key).
+# On FAIL it deletes the Makers project via the Makers API (deployer key) so nothing keeps
+# consuming, then fails the run so GitHub notifies you. Recreate with scripts/iac.sh apply.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: cost-guard
+  cancel-in-progress: false
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build zc (Rust, toolchain pinned by rust-toolchain.toml)
+        run: cargo build --locked --quiet --release -p zc-cli
+      - name: Cost guard (kill switch armed)
+        env:
+          ZC_AUDITOR_SECRET_ID: ${{ secrets.ZC_AUDITOR_SECRET_ID }}
+          ZC_AUDITOR_SECRET_KEY: ${{ secrets.ZC_AUDITOR_SECRET_KEY }}
+          ZC_DEPLOYER_SECRET_ID: ${{ secrets.ZC_DEPLOYER_SECRET_ID }}
+          ZC_DEPLOYER_SECRET_KEY: ${{ secrets.ZC_DEPLOYER_SECRET_KEY }}
+          ZC_MAKERS_ZONE_ID: ${{ secrets.ZC_MAKERS_ZONE_ID }}
+        run: target/release/zc guard --kill

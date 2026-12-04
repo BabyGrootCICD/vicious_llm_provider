@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars (git-ignored). Non-secret settings only.
+# Secrets go in env vars:
+#   export TENCENTCLOUD_SECRET_ID=...  TENCENTCLOUD_SECRET_KEY=...
+#   export TF_VAR_gateway_token_sha256="$(printf %s "$CLIENT_TOKEN" | shasum -a 256 | cut -d' ' -f1)"
+#   export TF_VAR_ai_gateway_api_key=...      # optional until Gate 4
+#   export TF_VAR_alibaba_api_key=...         # optional, Gate 5 only
+
+makers_zone_id = "zone-REPLACE_ME"
+project_name   = "zero-cost-serverless-llm"
+area           = "overseas"
+
+# Both stay false until the matching release gate (docs/RELEASE_GATES.md).
+tencent_live = false
+alibaba_live = false
+
+# alibaba_base_url = "https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"

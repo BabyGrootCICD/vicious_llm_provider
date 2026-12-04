@@ -1,33 +1,65 @@
-# Deployment is gated: preflight (evidence + live pricing check) and Conftest must pass first.
-.PHONY: test preflight policy-test conftest dev deploy-preview deploy-production deploy
+# All cloud changes go through Terraform via scripts/iac.sh, which runs every gate first.
+.PHONY: test test-rust test-ts typecheck lint wasm zc policy-test conftest gate preflight build tf-init tf-plan tf-apply deploy-preview deploy-production status destroy dev
 
-test:
-	npm test
+ZC := target/release/zc
 
-preflight:
-	node scripts/preflight.js --online
+test: test-rust test-ts
+
+test-rust:
+	cargo test --workspace
+
+test-ts: wasm
+	node --test "tests/**/*.test.ts"
+
+typecheck:
+	npx tsc -p tsconfig.json
+
+lint:
+	cargo fmt --all --check
+	cargo clippy --workspace --all-targets -- -D warnings
+	npx tsc -p tsconfig.json
+
+zc:
+	cargo build --release -p zc-cli
+
+wasm: zc
+	$(ZC) build-wasm
 
 policy-test:
-	@command -v opa >/dev/null || { echo "opa not installed (brew install opa)"; exit 1; }
 	opa test policies/ -v
 
 conftest:
-	@command -v conftest >/dev/null || { echo "conftest not installed (brew install conftest): gate FAILS closed"; exit 1; }
 	conftest test config/policy.json edgeone.json config/model-registry.json -p policies/
+
+preflight: zc
+	$(ZC) preflight --online
+
+gate:
+	scripts/iac.sh gate
+
+build: zc
+	$(ZC) build
+
+tf-init:
+	scripts/iac.sh init
+
+tf-plan:
+	scripts/iac.sh plan
+
+tf-apply:
+	scripts/iac.sh apply
+
+deploy-preview:
+	scripts/iac.sh deploy-preview
+
+deploy-production:
+	scripts/iac.sh deploy-production
+
+status:
+	scripts/iac.sh status
+
+destroy:
+	scripts/iac.sh destroy
 
 dev:
 	npm run dev
-
-# Never deploys without every gate. The Blob ledger SDK is installed only here.
-deploy-preview: test conftest preflight
-	@command -v edgeone >/dev/null || { echo "EdgeOne CLI missing: npm i -g edgeone"; exit 1; }
-	npm install --no-save @edgeone/pages-blob
-	edgeone makers deploy -e preview
-
-deploy-production: test conftest preflight
-	@test "$(CONFIRM_ZERO_COST)" = "yes" || { echo "Set CONFIRM_ZERO_COST=yes after completing docs/RELEASE_GATES.md"; exit 1; }
-	@command -v edgeone >/dev/null || { echo "EdgeOne CLI missing: npm i -g edgeone"; exit 1; }
-	npm install --no-save @edgeone/pages-blob
-	edgeone makers deploy -e production
-
-deploy: deploy-preview
