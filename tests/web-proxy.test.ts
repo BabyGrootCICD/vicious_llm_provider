@@ -65,6 +65,8 @@ test('Access JWT: valid token for an allowed email passes; every bad variant fai
   tampered[1] = b64url(JSON.stringify({ aud: [AUD], iss: `https://${TEAM}`, exp: NOW / 1000 + 600, email: 'me@example.com', admin: true }));
   assert.equal(await reason(tampered.join('.')), 'bad_signature');
   assert.equal(await reason(good, { ...ENV, ACCESS_AUD: '' }), 'access_not_configured');
+  // Several Access apps (custom domain + pages.dev) each have their own AUD tag.
+  assert.equal((await verifyAccessJwt(good, { ...ENV, ACCESS_AUD: `other-aud, ${AUD}` }, d)).ok, true);
 });
 
 test('proxy: 403 without Access, 404 for unknown routes, token never reaches the browser', async () => {

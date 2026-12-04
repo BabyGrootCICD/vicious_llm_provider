@@ -14,7 +14,7 @@ export interface ProxyEnv {
   GATEWAY_TOKEN?: string;
   /** Zero Trust team domain, e.g. myteam.cloudflareaccess.com */
   ACCESS_TEAM_DOMAIN?: string;
-  /** Application Audience (AUD) tag of the Access application. */
+  /** Audience (AUD) tag(s) of the Access application(s), comma-separated (e.g. custom domain + pages.dev). */
   ACCESS_AUD?: string;
   /** Comma-separated emails allowed to use the page. */
   ALLOWED_EMAILS?: string;
@@ -111,7 +111,8 @@ export async function verifyAccessJwt(token: string | null, env: ProxyEnv, deps:
 
   const nowS = Math.floor(deps.now() / 1000);
   const auds = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (!auds.includes(env.ACCESS_AUD)) return { ok: false, reason: 'wrong_audience' };
+  const accepted = env.ACCESS_AUD.split(',').map((a) => a.trim()).filter(Boolean);
+  if (!auds.some((a) => typeof a === 'string' && accepted.includes(a))) return { ok: false, reason: 'wrong_audience' };
   if (claims.iss !== `https://${team}`) return { ok: false, reason: 'wrong_issuer' };
   if (typeof claims.exp !== 'number' || claims.exp <= nowS) return { ok: false, reason: 'expired' };
   if (typeof claims.nbf === 'number' && claims.nbf > nowS + 60) return { ok: false, reason: 'not_yet_valid' };

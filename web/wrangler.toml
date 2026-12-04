@@ -8,7 +8,7 @@ compatibility_date = "2026-12-01"
 GATEWAY_URL = "https://zero-cost-serverless-llm.edgeone.dev"
 # Fill these in from Zero Trust -> Access -> Applications (see web/README.md):
 ACCESS_TEAM_DOMAIN = ""   # e.g. "myteam.cloudflareaccess.com"
-ACCESS_AUD = ""           # the application's Audience (AUD) tag
+ACCESS_AUD = ""           # Audience (AUD) tag(s), comma-separated if several Access apps
 ALLOWED_EMAILS = ""       # your email (comma-separate several)
 
 # Secret (never in this file): npx wrangler pages secret put GATEWAY_TOKEN
