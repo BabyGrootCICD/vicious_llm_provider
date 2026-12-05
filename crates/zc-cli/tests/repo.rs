@@ -195,6 +195,8 @@ fn no_javascript_sources_remain_outside_generated_and_vendored_paths() {
                     ".git",
                     ".terraform",
                     ".ignore",
+                    // Cloudflare wrangler's local state/bundles (git-ignored; chat page deploys)
+                    ".wrangler",
                 ]
                 .contains(&name.as_str())
                 {

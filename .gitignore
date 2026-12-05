@@ -29,3 +29,9 @@ local.env
 # Rust / TypeScript build outputs
 /target/
 src/core.wasm.generated.ts
+
+# Claude Code worktrees (local checkouts, never committed)
+.claude/worktrees/
+
+# Cloudflare wrangler local state
+.wrangler/

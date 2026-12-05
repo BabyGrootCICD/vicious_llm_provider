@@ -5,18 +5,15 @@
 //! The ledger is not transactional (Blob has no compare-and-swap). We reserve the worst case
 //! (prompt estimate + max output tokens) before each call; the 20% headroom absorbs races.
 
-use crate::json::{arr, at, int, num, truthy};
-use crate::time::month_key;
+use crate::free_tier;
+use crate::json::{arr, at, int, num};
 use serde_json::Value;
 
 /// Token cap for one provider/model: documented free quota × `budget_safety_ratio`.
 pub fn limit_for(policy: &Value, evidence: &Value, provider: &str, model: &str) -> i64 {
     let ratio = num(at(policy, &["billing", "budget_safety_ratio"])).unwrap_or(0.0);
     match provider {
-        "tencent" => {
-            let q = num(at(policy, &["providers", "tencent", "quota", "tokens"])).unwrap_or(0.0);
-            (q * ratio).floor() as i64
-        }
+        "tencent" => free_tier::cap(policy, "model_tokens"),
         "alibaba" => arr(at(evidence, &["alibaba", "models"]))
             .and_then(|ms| {
                 ms.iter()
@@ -43,11 +40,7 @@ pub fn encode_uri_component(s: &str) -> String {
 
 pub fn ledger_key(policy: &Value, provider: &str, model: &str, now: i64) -> String {
     if provider == "tencent" {
-        return if truthy(at(policy, &["providers", "tencent", "quota", "renews"])) {
-            format!("budget/tencent/{}", month_key(now))
-        } else {
-            "budget/tencent/lifetime".into()
-        };
+        return free_tier::key(policy, "model_tokens", now);
     }
     format!("budget/{provider}/{}", encode_uri_component(model))
 }
@@ -155,16 +148,12 @@ mod tests {
 
     #[test]
     fn keys() {
+        // now() = 2026-11-28T12:00Z, before the 29th anchor: still in the October cycle.
         assert_eq!(
             ledger_key(&base_policy(), "tencent", "m", now()),
-            "budget/tencent/lifetime"
+            "budget/tencent/model_tokens/2026-10-29"
         );
-        let mut p = base_policy();
-        p["providers"]["tencent"]["quota"]["renews"] = json!(true);
-        assert_eq!(
-            ledger_key(&p, "tencent", "m", now()),
-            "budget/tencent/2026-11"
-        );
+        let p = base_policy();
         assert_eq!(
             ledger_key(&p, "alibaba", "qwen/a b", now()),
             "budget/alibaba/qwen%2Fa%20b"

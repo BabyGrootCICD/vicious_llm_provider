@@ -335,7 +335,7 @@ mod tests {
         std::fs::write(&p, e.to_string()).unwrap();
         p
     }
-    const PAGES: &str = "<p>Features pause when quotas are exhausted</p> 500,000 <b>AllocationQuota.FreeTierOnly</b> 90 days";
+    const PAGES: &str = "<p>Features pause when quotas are exhausted</p> 500,000 tokens/month 3 million /month 1 million /month 1 GB <b>AllocationQuota.FreeTierOnly</b> 90 days";
 
     fn run(ep: &Path, online: bool, env: &Env, http: &dyn Http) -> Report {
         let r = root();

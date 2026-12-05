@@ -73,6 +73,8 @@ jobs:
         run: npm test
       - name: TypeScript type-check
         run: npx tsc -p tsconfig.json
+      - name: Chat page builds (web/src/app.ts -> web/build, Cloudflare Pages)
+        run: node scripts/web-build.ts
       - name: Makers artifact builds (wasm + tsc emit + layout check; no evidence, no install)
         run: target/release/zc build --no-cargo --no-install --out "$RUNNER_TEMP/artifact"
       - name: Install OPA + Conftest (checksum-verified)

@@ -27,9 +27,11 @@ That stack creates the deployer and auditor CAM users, the explicit spend-deny p
    `infra/terraform/tencent/terraform.tfvars`. Create a least-privilege **CAM sub-user** API key for
    Terraform (see `infra/terraform/tencent/README.md`). The `edgeone` CLI login is not needed.
 4. Built-in models: pick the model ids you want (format `@makers/<name>`, see
-   https://makers.edgeone.link/document/models). The 500,000-token quota is described as a
-   *limited-time trial quota shared across all projects*. The policy treats it as **non-renewing**
-   (`providers.tencent.quota.renews: false`). Change this only if the console proves a monthly reset.
+   https://makers.edgeone.link/document/models). The official limits page
+   (https://pages.edgeone.ai/document/limits-and-quotas, read 2026-12-04) lists **500,000 tokens/month** for
+   built-in models, shared across all projects, along with the other free-edition limits. These limits are the
+   policy (`config/policy.json` → `free_tier`). Set `free_tier.cycle_anchor_day` to the day after you activated
+   Makers, so the gateway's monthly reset never comes before Tencent's.
 5. Add each model to **both** lists:
    - `config/policy.json` → `providers.tencent.allowed_models`
    - `config/model-registry.json` → a route `{ "provider": "tencent", "upstream": "@makers/..." }`

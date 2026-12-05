@@ -35,8 +35,11 @@ variable "area" {
 }
 
 variable "node_js_version" {
+  # Must match the live project: changing it makes Terraform call ModifyProject, which the
+  # Makers API rejects ("Makers project name exists", 2026-12-04) after the env vars were
+  # already destroyed for replacement. The project runs 24.18.0 (set on the Tencent side).
   type    = string
-  default = "22.11.0"
+  default = "24.18.0"
 }
 
 variable "artifact_path" {
