@@ -48,14 +48,16 @@ In **Zero Trust → Access → Applications → Add an application → Self-host
 4. Save. Then copy the application's **Audience (AUD) tag** (Overview tab) and your team domain
    (**Settings → Custom pages**, `<team>.cloudflareaccess.com`).
 
-Put them in `web/wrangler.toml` and redeploy (`npx wrangler pages deploy` from `web/`):
-```toml
-ACCESS_TEAM_DOMAIN = "<team>.cloudflareaccess.com"
-ACCESS_AUD = "<aud tag>"
-ALLOWED_EMAILS = "you@example.com"
-```
+Put them in `local.env` at the repo root (gitignored), not in `wrangler.toml`:
 ```bash
-npx wrangler pages deploy
+ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
+ACCESS_AUD=<aud tag>            # comma-separate several Access apps
+ALLOWED_EMAILS=you@example.com
+```
+Push them to the Pages project as secrets, then redeploy (from `web/`):
+```bash
+npm run web:secrets
+npx wrangler pages deploy --branch main
 ```
 Until these three values are set, the proxy answers every `/api/*` call with 403 (fail closed).
 

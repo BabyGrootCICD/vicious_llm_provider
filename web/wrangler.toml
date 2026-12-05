@@ -6,9 +6,8 @@ compatibility_date = "2026-12-01"
 
 [vars]
 GATEWAY_URL = "https://zero-cost-serverless-llm.edgeone.dev"
-# Fill these in from Zero Trust -> Access -> Applications (see web/README.md):
-ACCESS_TEAM_DOMAIN = ""   # e.g. "myteam.cloudflareaccess.com"
-ACCESS_AUD = ""           # Audience (AUD) tag(s), comma-separated if several Access apps
-ALLOWED_EMAILS = ""       # your email (comma-separate several)
+# ACCESS_TEAM_DOMAIN, ACCESS_AUD (comma-separated if several Access apps) and
+# ALLOWED_EMAILS are Pages secrets, kept in ../local.env (gitignored). Push them with:
+#   npm run web:secrets
 
-# Secret (never in this file): npx wrangler pages secret put GATEWAY_TOKEN
+# Also a secret (never in this file): npx wrangler pages secret put GATEWAY_TOKEN

@@ -18,6 +18,7 @@
     "dev": "node scripts/local-mock.ts",
     "web:build": "node scripts/web-build.ts",
     "web:dev": "node scripts/web-dev.ts",
+    "web:secrets": "bash scripts/web-secrets.sh",
     "proxy": "node clients/failover-proxy.ts"
   },
   "devDependencies": {
