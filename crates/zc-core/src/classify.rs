@@ -68,9 +68,24 @@ pub fn classify_alibaba(status: i64, code: Option<&str>) -> Failure {
     Failure::new("client_error", Some(c), None)
 }
 
+/// Self-hosted Ollama behind the workspace proxy (studio/proxy.py) or a tunnel. Nothing here is
+/// billed per request, and a stopped workspace (tunnel 502/530, 404 for a missing model) must
+/// fall back to Makers instead of failing the request. A bad token falls back too, without a
+/// persistent kill switch: fixing the secret is enough.
+pub fn classify_studio(status: i64, code: Option<&str>) -> Failure {
+    let c = code.map(str::to_owned);
+    match status {
+        401 | 403 => Failure::new("auth", c, None),
+        404 | 408 | 429 => Failure::new("unavailable", c, None),
+        s if s >= 500 => Failure::new("unavailable", c, None),
+        _ => Failure::new("client_error", c, None),
+    }
+}
+
 pub fn classify(provider: &str, status: i64, code: Option<&str>) -> Failure {
     match provider {
         "alibaba" => classify_alibaba(status, code),
+        "studio" => classify_studio(status, code),
         _ => classify_tencent(status, code),
     }
 }
@@ -134,6 +149,18 @@ mod tests {
         assert_eq!(classify_tencent(429, None).kind, "quota_exhausted");
         assert_eq!(classify_tencent(503, None).kind, "unavailable");
         assert_eq!(classify_tencent(400, None).kind, "client_error");
+    }
+
+    #[test]
+    fn studio_falls_back_and_never_kills() {
+        for s in [404, 408, 429, 500, 502, 530] {
+            let f = classify("studio", s, None);
+            assert_eq!((f.kind, f.disable), ("unavailable", None), "{s}");
+        }
+        let f = classify("studio", 401, None);
+        assert_eq!((f.kind, f.disable), ("auth", None));
+        assert_eq!(classify("studio", 402, None).kind, "client_error");
+        assert_eq!(classify("studio", 400, None).kind, "client_error");
     }
 
     #[test]

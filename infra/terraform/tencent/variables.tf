@@ -62,6 +62,12 @@ variable "alibaba_live" {
   default     = false
 }
 
+variable "studio_live" {
+  description = "Sets STUDIO_LIVE=1: route llama3.2-abliterate to the Cloud Studio free GPU workspace (studio/). Requires providers.studio.enabled=true plus studio_base_url and studio_api_key."
+  type        = bool
+  default     = false
+}
+
 variable "allow_production" {
   description = "Must be true to invoke the Production deployment action. scripts/iac.sh sets it only when CONFIRM_ZERO_COST=yes."
   type        = bool
@@ -111,6 +117,23 @@ variable "alibaba_base_url" {
 
 variable "alibaba_api_key" {
   description = "Custom-scoped Model Studio API key (created in the console; see docs/REGISTRATION.md). Empty = not set."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "studio_base_url" {
+  description = "HTTPS URL of the Cloud Studio workspace proxy, ending in /v1 (e.g. https://studio.example.org/v1 via a Cloudflare named tunnel). Empty = not set."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.studio_base_url == "" || can(regex("^https://[^/]+(/.*)?/v1/?$", var.studio_base_url))
+    error_message = "studio_base_url must be an https URL ending in /v1."
+  }
+}
+
+variable "studio_api_key" {
+  description = "Bearer key checked by studio/proxy.py (STUDIO_API_KEY in the workspace). Empty = not set."
   type        = string
   sensitive   = true
   default     = ""

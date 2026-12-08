@@ -16,6 +16,13 @@ pub const CLOCK_SKEW_MS: i64 = 5 * MINUTE;
 pub const ALIBABA_REGION: &str = "ap-southeast-1";
 pub const ALIBABA_KEY_MAX_MODELS: usize = 30;
 pub const MAX_CARD_LIMIT_USD: f64 = 5.0;
+/// Cloud Studio free high-performance (T4 GPU) workspace time per month. Official:
+/// https://cloud.tencent.com/document/api/1039/80553 ("1万分钟高性能空间使用时长，超出后按量计费",
+/// read 2026-12-08). The policy may lower it, never raise it.
+pub const STUDIO_OFFICIAL_FREE_MINUTES: i64 = 10_000;
+pub const STUDIO_SOURCE: &str = "https://cloud.tencent.com/document/api/1039/80553";
+/// Idle auto-stop bounds for the workspace watchdog (studio/watchdog.py).
+pub const STUDIO_IDLE_MINUTES_MAX: i64 = 30;
 
 const ALLOWED_RESOURCES: [&str; 6] = [
     "edge_functions",
@@ -25,8 +32,9 @@ const ALLOWED_RESOURCES: [&str; 6] = [
     "kv",
     "blob",
 ];
-const KNOWN_PROVIDERS: [&str; 2] = ["tencent", "alibaba"];
-const ROUTE_TARGETS: [(&str, &str); 2] = [
+const KNOWN_PROVIDERS: [&str; 3] = ["tencent", "studio", "alibaba"];
+const ROUTE_TARGETS: [(&str, &str); 3] = [
+    ("tencent.studio", "studio"),
     ("tencent.models", "tencent"),
     ("alibaba.model_studio", "alibaba"),
 ];
@@ -179,6 +187,9 @@ pub fn validate_policy(p: &Value) -> PolicyCheck {
             }
         }
     }
+    if let Some(s) = at(p, &["providers", "studio"]).filter(|s| truthy(Some(s))) {
+        validate_studio(s, &mut err);
+    }
     if let Some(a) = at(p, &["providers", "alibaba"]).filter(|a| truthy(Some(a))) {
         if !eq_str(at(a, &["role"]), "fallback") {
             err("providers.alibaba.role must be \"fallback\"".into());
@@ -244,8 +255,18 @@ pub fn validate_policy(p: &Value) -> PolicyCheck {
                     ));
                 }
             }
-            if order[0].as_str() != Some("tencent.models") {
+            // Tencent is primary: the order starts with a Tencent target (the self-hosted
+            // Cloud Studio GPU may come first) and tencent.models precedes any fallback.
+            let pos = |t: &str| order.iter().position(|o| o.as_str() == Some(t));
+            if !matches!(order[0].as_str(), Some("tencent.models" | "tencent.studio")) {
                 err("routing.order must start with tencent.models (Tencent is primary)".into());
+            }
+            match (pos("tencent.models"), pos("alibaba.model_studio")) {
+                (None, _) => err("routing.order must include tencent.models".into()),
+                (Some(t), Some(a)) if a < t => {
+                    err("routing.order must try tencent.models before alibaba.model_studio".into())
+                }
+                _ => {}
             }
         }
     }
@@ -293,6 +314,54 @@ pub fn validate_policy(p: &Value) -> PolicyCheck {
         ok: errors.is_empty(),
         errors,
     }
+}
+
+/// `providers.studio`: a self-hosted Ollama on the Cloud Studio free GPU workspace. The gateway
+/// cannot start or stop that workspace (the free GPU tier has no API), so the GPU-minute cap is
+/// enforced by the watchdog inside it; the policy only fixes the numbers it must obey.
+fn validate_studio(s: &Value, err: &mut impl FnMut(String)) {
+    if !eq_str(at(s, &["role"]), "self_hosted") {
+        err("providers.studio.role must be \"self_hosted\"".into());
+    }
+    if !is_bool(at(s, &["enabled"])) {
+        err("providers.studio.enabled must be boolean".into());
+    }
+    if !eq_str(at(s, &["service"]), "cloud-studio-free-gpu") {
+        err("providers.studio.service must be \"cloud-studio-free-gpu\"".into());
+    }
+    if arr(at(s, &["allowed_models"])).is_none() {
+        err("providers.studio.allowed_models must be an array".into());
+    }
+    match int(at(s, &["gpu_free_minutes_monthly"])) {
+        Some(m) if (1..=STUDIO_OFFICIAL_FREE_MINUTES).contains(&m) => {}
+        _ => err(format!(
+            "providers.studio.gpu_free_minutes_monthly must be 1..={STUDIO_OFFICIAL_FREE_MINUTES} (official free limit)"
+        )),
+    }
+    if !int(at(s, &["idle_stop_minutes"]))
+        .is_some_and(|m| (1..=STUDIO_IDLE_MINUTES_MAX).contains(&m))
+    {
+        err(format!(
+            "providers.studio.idle_stop_minutes must be 1..={STUDIO_IDLE_MINUTES_MAX}"
+        ));
+    }
+    if !eq_str(at(s, &["quota_source"]), STUDIO_SOURCE) {
+        err(format!(
+            "providers.studio.quota_source must be {STUDIO_SOURCE}"
+        ));
+    }
+}
+
+/// GPU minutes the watchdog may use per month: official free minutes × `budget_safety_ratio`.
+pub fn studio_minute_cap(policy: &Value) -> i64 {
+    let ratio = num(at(policy, &["billing", "budget_safety_ratio"])).unwrap_or(0.0);
+    let m = int(at(
+        policy,
+        &["providers", "studio", "gpu_free_minutes_monthly"],
+    ))
+    .unwrap_or(0)
+    .min(STUDIO_OFFICIAL_FREE_MINUTES);
+    (m as f64 * ratio).floor() as i64
 }
 
 fn js_string(v: &Value) -> String {
@@ -528,6 +597,17 @@ pub fn admit_provider(
     match provider {
         "tencent" => {
             if !eq_str(at(env, &["TENCENT_LIVE"]), "1") {
+                return Admission::deny("live_flag_off");
+            }
+            Admission::from(check_tencent_evidence(
+                at(evidence, &["tencent"]),
+                now,
+                policy,
+            ))
+        }
+        // Same Tencent account as Makers: the account must still pass the Tencent checks.
+        "studio" => {
+            if !eq_str(at(env, &["STUDIO_LIVE"]), "1") {
                 return Admission::deny("live_flag_off");
             }
             Admission::from(check_tencent_evidence(

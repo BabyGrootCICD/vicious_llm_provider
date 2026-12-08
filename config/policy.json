@@ -67,6 +67,18 @@
         "@makers/deepseek-v4-flash"
       ]
     },
+    "studio": {
+      "_comment": "Self-hosted Ollama on the Cloud Studio FREE high-performance (T4) workspace. The free GPU tier has no API, so the gateway cannot start/stop it: studio/watchdog.py inside the workspace enforces idle_stop_minutes and the monthly cap (gpu_free_minutes_monthly x budget_safety_ratio). Over the free minutes Tencent bills pay-as-you-go. Start it by hand from the chat page button.",
+      "role": "self_hosted",
+      "enabled": true,
+      "service": "cloud-studio-free-gpu",
+      "quota_source": "https://cloud.tencent.com/document/api/1039/80553",
+      "gpu_free_minutes_monthly": 10000,
+      "idle_stop_minutes": 10,
+      "allowed_models": [
+        "huihui_ai/llama3.2-abliterate:3b"
+      ]
+    },
     "alibaba": {
       "role": "fallback",
       "enabled": false,
@@ -100,6 +112,7 @@
   "routing": {
     "strategy": "primary_then_fallback",
     "order": [
+      "tencent.studio",
       "tencent.models",
       "alibaba.model_studio"
     ],

@@ -3,7 +3,7 @@
 // - Cloudflare Access protects the hostname. This proxy ALSO verifies the Access JWT
 //   (signature, audience, issuer, expiry, allowed email), so a misconfigured Access app still
 //   leaves the API closed.
-// - Only four gateway calls are forwarded; everything else is 404.
+// - Only five gateway calls are forwarded; everything else is 404.
 // - The gateway token lives only here (a Pages secret). The browser never sees it.
 // - Bodies are streamed both ways (SSE chat replies are not buffered).
 
@@ -30,6 +30,7 @@ export interface ProxyDeps {
 /** `METHOD path-after-/api/` -> gateway path. */
 export const ROUTES: Record<string, string> = {
   'POST chat/completions': '/v1/chat/completions',
+  'GET studio': '/v1/studio/usage',
   'GET models': '/v1/models',
   'GET usage': '/v1/usage',
   'POST renewal-check': '/v1/renewal-check',

@@ -71,6 +71,7 @@ pub fn dispatch(op: &str, a: &Value) -> Result<Value, String> {
             s(a, "model")?,
             i(a, "now")?
         )),
+        "studio_minute_cap" => json!(policy::studio_minute_cap(v(a, "policy"))),
         "disable_key" => json!(budget::disable_key(s(a, "provider")?, opt_s(a, "model"))),
         "reserve" => {
             match budget::reserve(i(a, "limit")?, s(a, "key")?, v(a, "raw"), i(a, "tokens")?) {

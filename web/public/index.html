@@ -22,6 +22,9 @@
           <input id="set-max" type="number" min="16" max="2048" step="16">
         </label>
         <label class="row"><input id="set-think" type="checkbox"> Reasoning ("thinking") — uses more tokens</label>
+        <label>Cloud Studio link <span class="hint">(your GPU workspace page)</span>
+          <input id="set-studio-url" type="url" placeholder="https://cloudstudio.net/">
+        </label>
         <p class="hint">Chats are stored only in this browser.</p>
       </details>
     </aside>
@@ -40,6 +43,14 @@
           <button id="renewal" class="primary" type="button">Check renewal</button>
           <p id="renewal-result" class="hint" role="status"></p>
         </div>
+        <div id="studio" class="studio">
+          <span id="studio-dot" class="dot" aria-hidden="true"></span>
+          <div class="studio-text">
+            <b>Cloud Studio GPU</b> <span id="studio-state" class="hint">checking…</span>
+            <div id="studio-minutes" class="sub"></div>
+          </div>
+          <a id="studio-start" class="button primary" href="https://cloudstudio.net/" target="_blank" rel="noopener noreferrer">Start GPU ↗</a>
+        </div>
         <div id="meters" class="meters"></div>
         <p class="hint small">Hard stop at <span id="ratio">80%</span> of each official free limit.
           Source: <a id="source" href="https://pages.edgeone.ai/document/limits-and-quotas" target="_blank" rel="noopener noreferrer">EdgeOne Makers limits</a>.</p>
@@ -48,6 +59,10 @@
       <section id="messages" class="messages" aria-live="polite"></section>
 
       <form id="composer" class="composer">
+        <div class="composer-opts">
+          <select id="model" aria-label="Model"></select>
+          <label class="row" title="SearXNG in the Cloud Studio workspace searches the web first. Only while the GPU is running."><input id="search" type="checkbox"> Web search</label>
+        </div>
         <textarea id="input" rows="2" placeholder="Message… (Enter to send, Shift+Enter for a new line)" required></textarea>
         <button id="send" class="primary" type="submit">Send</button>
         <button id="stop" class="ghost" type="button" hidden>Stop</button>

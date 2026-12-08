@@ -9,11 +9,16 @@ use crate::free_tier;
 use crate::json::{arr, at, int, num};
 use serde_json::Value;
 
+/// Self-hosted Studio tokens cost nothing (the GPU time is capped by the workspace watchdog);
+/// this only bounds the ledger counter.
+pub const STUDIO_TOKEN_CAP: i64 = 1_000_000_000_000;
+
 /// Token cap for one provider/model: documented free quota × `budget_safety_ratio`.
 pub fn limit_for(policy: &Value, evidence: &Value, provider: &str, model: &str) -> i64 {
     let ratio = num(at(policy, &["billing", "budget_safety_ratio"])).unwrap_or(0.0);
     match provider {
         "tencent" => free_tier::cap(policy, "model_tokens"),
+        "studio" => STUDIO_TOKEN_CAP,
         "alibaba" => arr(at(evidence, &["alibaba", "models"]))
             .and_then(|ms| {
                 ms.iter()
@@ -41,6 +46,14 @@ pub fn encode_uri_component(s: &str) -> String {
 pub fn ledger_key(policy: &Value, provider: &str, model: &str, now: i64) -> String {
     if provider == "tencent" {
         return free_tier::key(policy, "model_tokens", now);
+    }
+    if provider == "studio" {
+        let start = crate::time::to_iso(free_tier::cycle_start(policy, now));
+        return format!(
+            "budget/studio/{}/{}",
+            encode_uri_component(model),
+            &start[..10]
+        );
     }
     format!("budget/{provider}/{}", encode_uri_component(model))
 }
@@ -163,6 +176,12 @@ mod tests {
             "disabled/alibaba/%40m%2Fx"
         );
         assert_eq!(disable_key("tencent", None), "disabled/tencent");
+        assert_eq!(
+            limit_for(&base_policy(), &Value::Null, "studio", "m"),
+            STUDIO_TOKEN_CAP
+        );
+        let k = ledger_key(&base_policy(), "studio", "huihui_ai/x:3b", now());
+        assert!(k.starts_with("budget/studio/huihui_ai%2Fx%3A3b/"), "{k}");
     }
 
     #[test]

@@ -552,6 +552,135 @@ fn is_fresh_rejects_invalid_dates() {
 
 #[test]
 fn route_providers_maps_order() {
-    assert_eq!(route_providers(&base_policy()), vec!["tencent", "alibaba"]);
+    assert_eq!(
+        route_providers(&base_policy()),
+        vec!["studio", "tencent", "alibaba"]
+    );
     assert_eq!(route_providers(&json!({})), Vec::<&str>::new());
+}
+
+// ---- Cloud Studio (self-hosted free GPU) ------------------------------------------------
+
+const STUDIO_MODEL: &str = "huihui_ai/llama3.2-abliterate:3b";
+
+fn studio_env() -> Value {
+    json!({ "TENCENT_LIVE": "1", "STUDIO_LIVE": "1" })
+}
+
+#[test]
+fn shipped_studio_policy_is_valid_and_capped_at_80_percent() {
+    let p = base_policy();
+    assert!(validate_policy(&p).ok, "{:?}", validate_policy(&p).errors);
+    assert_eq!(
+        p["providers"]["studio"]["allowed_models"],
+        json!([STUDIO_MODEL])
+    );
+    assert_eq!(p["providers"]["studio"]["idle_stop_minutes"], json!(10));
+    assert_eq!(studio_minute_cap(&p), 8_000);
+    assert_eq!(studio_minute_cap(&json!({})), 0);
+}
+
+#[test]
+fn studio_admission_needs_live_flag_allowlist_and_tencent_evidence() {
+    let p = base_policy();
+    let ok = |env: &Value, ev: &Value, m: &str| admit_provider("studio", m, &p, ev, env, now());
+    assert!(ok(&studio_env(), &valid_evidence(), STUDIO_MODEL).admitted);
+    assert_eq!(
+        ok(
+            &json!({"STUDIO_LIVE": "0"}),
+            &valid_evidence(),
+            STUDIO_MODEL
+        )
+        .reason,
+        "live_flag_off"
+    );
+    assert_eq!(
+        ok(&studio_env(), &valid_evidence(), "dolphin3").reason,
+        "model_not_allowlisted"
+    );
+    assert_eq!(
+        ok(&studio_env(), &Value::Null, STUDIO_MODEL).reason,
+        "no_tencent_evidence"
+    );
+    let mut paid = valid_evidence();
+    paid["tencent"]["plan"] = json!("standard");
+    assert_eq!(
+        ok(&studio_env(), &paid, STUDIO_MODEL).reason,
+        "tencent_plan_not_free"
+    );
+}
+
+#[test]
+fn studio_policy_rejects_raised_quota_and_bad_fields() {
+    let cases: Vec<Case> = vec![
+        (
+            "raised quota",
+            Box::new(|p| p["providers"]["studio"]["gpu_free_minutes_monthly"] = json!(10_001)),
+            "gpu_free_minutes_monthly",
+        ),
+        (
+            "zero quota",
+            Box::new(|p| p["providers"]["studio"]["gpu_free_minutes_monthly"] = json!(0)),
+            "gpu_free_minutes_monthly",
+        ),
+        (
+            "idle too long",
+            Box::new(|p| p["providers"]["studio"]["idle_stop_minutes"] = json!(31)),
+            "idle_stop_minutes",
+        ),
+        (
+            "idle zero",
+            Box::new(|p| p["providers"]["studio"]["idle_stop_minutes"] = json!(0)),
+            "idle_stop_minutes",
+        ),
+        (
+            "role",
+            Box::new(|p| p["providers"]["studio"]["role"] = json!("primary")),
+            "providers.studio.role",
+        ),
+        (
+            "service",
+            Box::new(|p| p["providers"]["studio"]["service"] = json!("hai")),
+            "providers.studio.service",
+        ),
+        (
+            "source",
+            Box::new(|p| p["providers"]["studio"]["quota_source"] = json!("x")),
+            "quota_source",
+        ),
+        (
+            "models",
+            Box::new(|p| p["providers"]["studio"]["allowed_models"] = json!("x")),
+            "allowed_models",
+        ),
+        (
+            "order head",
+            Box::new(|p| p["routing"]["order"] = json!(["alibaba.model_studio", "tencent.models"])),
+            "must start with",
+        ),
+        (
+            "order no makers",
+            Box::new(|p| p["routing"]["order"] = json!(["tencent.studio"])),
+            "must include tencent.models",
+        ),
+        (
+            "alibaba before makers",
+            Box::new(|p| {
+                p["routing"]["order"] =
+                    json!(["tencent.studio", "alibaba.model_studio", "tencent.models"])
+            }),
+            "before alibaba",
+        ),
+    ];
+    for (name, mutate, needle) in cases {
+        let mut p = base_policy();
+        mutate(&mut p);
+        let r = validate_policy(&p);
+        assert!(!r.ok, "{name}");
+        assert!(
+            r.errors.iter().any(|e| e.contains(needle)),
+            "{name}: {:?}",
+            r.errors
+        );
+    }
 }

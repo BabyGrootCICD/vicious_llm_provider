@@ -24,12 +24,13 @@ pub const CONFIG_FILES: [&str; 3] = [
     "edgeone.json",
 ];
 /// Entry points that must exist in the artifact as JavaScript.
-pub const REQUIRED_JS: [&str; 8] = [
+pub const REQUIRED_JS: [&str; 9] = [
     "src/runtime.js",
     "cloud-functions/v1/models.js",
     "cloud-functions/v1/chat/completions.js",
     "cloud-functions/v1/usage.js",
     "cloud-functions/v1/renewal-check.js",
+    "cloud-functions/v1/studio/usage.js",
     "cloud-functions/internal/daily-check.js",
     "cloud-functions/health.js",
     "src/core.wasm.generated.js",

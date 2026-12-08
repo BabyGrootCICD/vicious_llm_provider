@@ -5,6 +5,7 @@ import { validateChatRequest } from './core.ts';
 import { routeChat, servableModelIds, EXHAUSTED, BILLING_UNVERIFIED } from './router.ts';
 import { countExecution, pauseIfTokensExhausted, readPause, renewalCheck, usage } from './free-tier.ts';
 import { logEvent, type LogFields } from './log.ts';
+import { recordHeartbeat, studioUsage } from './studio.ts';
 import type { Deps } from './runtime.ts';
 
 /**
@@ -120,6 +121,31 @@ export async function handleRenewalCheck(request: Request, deps: Deps): Promise<
     if (g.res) return g.res;
     if (!deps.store) return errorResponse(503, BILLING_UNVERIFIED, 'Usage ledger unavailable.', 'server_error');
     return json(200, await renewalCheck(deps, deps.clock()));
+  } catch (e) {
+    return crash(e, deps);
+  }
+}
+
+/**
+ * /v1/studio/usage. GET: Cloud Studio GPU minutes this month, the cap, and whether the
+ * workspace is running (recent heartbeat). POST {"minutes": n}: heartbeat from the workspace
+ * watchdog. Authenticated; reachable while the gateway is paused (no inference).
+ */
+export async function handleStudioUsage(request: Request, deps: Deps): Promise<Response> {
+  try {
+    const method = request.method === 'POST' ? 'POST' : 'GET';
+    const g = await guard(request, deps, { method });
+    if (g.res) return g.res;
+    if (!deps.store) return errorResponse(503, BILLING_UNVERIFIED, 'Usage ledger unavailable.', 'server_error');
+    if (method === 'GET') return json(200, await studioUsage(deps.store, deps.policy, deps.clock()));
+    const parsed = await readJsonBody(request, 1024);
+    if (!parsed.ok) return errorResponse(parsed.status, parsed.code, parsed.message, 'invalid_request_error');
+    try {
+      return json(200, await recordHeartbeat(deps.store, deps.policy, (parsed.value as { minutes?: unknown })?.minutes, deps.clock()));
+    } catch (e) {
+      if (e instanceof RangeError) return errorResponse(400, 'invalid_minutes', e.message, 'invalid_request_error');
+      throw e;
+    }
   } catch (e) {
     return crash(e, deps);
   }

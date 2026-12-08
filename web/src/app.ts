@@ -3,7 +3,9 @@
 'use strict';
 
 const $ = (id: string): any => document.getElementById(id);
-const DEFAULT_MODEL = 'deepseek-v4-flash';
+const DEFAULT_MODEL = 'llama3.2-abliterate';
+const STUDIO_URL = 'https://cloudstudio.net/';
+const PROVIDERS = { studio: 'Cloud Studio GPU · llama3.2-abliterate', tencent: 'Makers · DeepSeek V4 Flash', alibaba: 'Alibaba Model Studio' };
 const LABELS = {
   model_tokens: 'Model tokens',
   cloud_executions: 'Cloud Function calls',
@@ -26,10 +28,11 @@ const store = {
   },
   save(key, value) { localStorage.setItem(key, JSON.stringify(value)); },
 };
-let settings = { system: 'Answer concisely. Ask at most 2 questions.', maxTokens: 512, think: false, ...store.load('zc.settings', {}) };
+let settings = { system: 'Answer concisely. Ask at most 2 questions.', maxTokens: 512, think: false, studioUrl: '', ...store.load('zc.settings', {}) };
 let chats = store.load('zc.chats', []);
 let currentId = store.load('zc.current', null);
-let model = DEFAULT_MODEL;
+let model = store.load('zc.model', DEFAULT_MODEL);
+let studio: any = null;
 let paused = false;
 let controller = null;
 
@@ -122,6 +125,36 @@ async function refreshUsage() {
   $('send').disabled = paused || Boolean(controller);
 }
 
+// ---- Cloud Studio GPU -----------------------------------------------------------------------
+// The free GPU workspace has no API: "Start GPU" opens Cloud Studio, where it is started by hand.
+// Its watchdog stops it after the idle time and at the monthly cap, and reports minutes here.
+async function refreshStudio() {
+  let res, body;
+  try { ({ res, body } = await api('studio')); } catch { res = null; }
+  studio = res?.ok ? body : null;
+  const dot = $('studio-dot');
+  const start = $('studio-start');
+  start.href = settings.studioUrl || STUDIO_URL;
+  if (!studio) {
+    dot.className = 'dot';
+    $('studio-state').textContent = res ? `status unavailable: ${errorText(res, body)}` : 'status unavailable (network)';
+    $('studio-minutes').textContent = '';
+    $('search').disabled = true;
+    return;
+  }
+  dot.className = `dot ${studio.exhausted ? 'bad' : studio.running ? 'on' : ''}`;
+  $('studio-state').textContent = studio.exhausted
+    ? '· monthly cap reached: stays off until next month'
+    : studio.running
+      ? `· running (stops after ${studio.idle_stop_minutes} idle min)`
+      : '· stopped: replies come from DeepSeek, web search unavailable';
+  $('studio-minutes').textContent = `${nf.format(studio.minutes_used)} / ${nf.format(studio.minutes_cap)} min this month (${studio.month}, Beijing time) · free ${nf.format(studio.free_minutes)} min; Tencent bills beyond that`;
+  start.classList.toggle('disabled', Boolean(studio.exhausted));
+  start.setAttribute('aria-disabled', String(Boolean(studio.exhausted)));
+  $('search').disabled = !studio.running;
+  if (!studio.running) $('search').checked = false;
+}
+
 async function checkRenewal() {
   $('renewal').disabled = true;
   $('renewal-result').textContent = 'Checking…';
@@ -177,7 +210,12 @@ function messageNode(m) {
   const text = el('div');
   renderText(text, m.content || (m.pending ? '…' : ''));
   body.append(text);
-  const meta = m.usage ? el('div', { class: 'meta', text: `${nf.format(m.usage.total_tokens)} tokens (${nf.format(m.usage.prompt_tokens ?? 0)} in · ${nf.format(m.usage.completion_tokens ?? 0)} out)${m.finish === 'length' ? ' · cut off at max tokens' : ''}` }) : null;
+  const parts = [];
+  if (m.provider) parts.push(`via ${PROVIDERS[m.provider] ?? m.provider}`);
+  if (m.searched) parts.push(m.provider === 'studio' ? 'web search' : 'web search unavailable (GPU stopped)');
+  if (m.usage) parts.push(`${nf.format(m.usage.total_tokens)} tokens (${nf.format(m.usage.prompt_tokens ?? 0)} in · ${nf.format(m.usage.completion_tokens ?? 0)} out)`);
+  if (m.finish === 'length') parts.push('cut off at max tokens');
+  const meta = parts.length ? el('div', { class: 'meta', text: parts.join(' · ') }) : null;
   return el('div', { class: `msg ${m.role}${m.error ? ' error' : ''}` }, el('div', { class: 'who', text: m.role === 'user' ? 'You' : m.error ? 'Error' : 'Assistant' }), body, meta);
 }
 
@@ -186,7 +224,7 @@ function renderMessages() {
   box.textContent = '';
   const c = current();
   if (!c || c.messages.length === 0) {
-    box.append(el('div', { class: 'empty', text: 'Start a conversation. Replies come from the free-tier DeepSeek V4 Flash model.' }));
+    box.append(el('div', { class: 'empty', text: 'Start a conversation. While the Cloud Studio GPU runs, replies come from llama3.2-abliterate (tick Web search to search first); otherwise from the free-tier DeepSeek V4 Flash.' }));
     return;
   }
   for (const m of c.messages) box.append(messageNode(m));
@@ -196,10 +234,13 @@ function renderMessages() {
 function render() { renderList(); renderMessages(); }
 
 // ---- sending ------------------------------------------------------------------------------
-function buildRequest(c) {
+function buildRequest(c, search = false) {
   const messages = [];
   if (settings.system.trim()) messages.push({ role: 'system', content: settings.system.trim() });
   for (const m of c.messages) if (!m.error && !m.pending && (m.role === 'user' || m.role === 'assistant')) messages.push({ role: m.role, content: m.content });
+  // studio/proxy.py runs SearXNG for a last user message that starts with /search.
+  const last = messages[messages.length - 1];
+  if (search && last?.role === 'user') last.content = `/search ${last.content}`;
   const body: any = { model, messages, stream: true, max_tokens: Math.min(2048, Math.max(16, Number(settings.maxTokens) || 512)) };
   if (settings.think) body.thinking = { type: 'enabled' };
   return body;
@@ -230,7 +271,8 @@ async function send(text) {
   if (!c) { newChat(); c = current(); }
   if (c.messages.length === 0) c.title = text.slice(0, 48);
   c.messages.push({ role: 'user', content: text });
-  const reply: any = { role: 'assistant', content: '', reasoning: '', pending: true };
+  const search = Boolean($('search').checked && studio?.running);
+  const reply: any = { role: 'assistant', content: '', reasoning: '', pending: true, searched: Boolean($('search').checked) };
   c.messages.push(reply);
   c.updated = Date.now();
   saveChats();
@@ -246,7 +288,7 @@ async function send(text) {
     const res = await fetch('/api/chat/completions', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(buildRequest(c)),
+      body: JSON.stringify(buildRequest(c, search)),
       signal: controller.signal,
     });
     if (!res.ok) {
@@ -254,6 +296,7 @@ async function send(text) {
       try { body = await res.json(); } catch { /* not JSON */ }
       throw new Error(errorText(res, body));
     }
+    reply.provider = res.headers.get('x-zero-cost-provider') || undefined;
     let last = 0;
     await readSse(res, (ev) => {
       const ch = ev.choices?.[0];
@@ -274,7 +317,16 @@ async function send(text) {
     saveChats();
     render();
     await refreshUsage();
+    await refreshStudio();
   }
+}
+
+function fillModels(ids) {
+  const sel = $('model');
+  sel.textContent = '';
+  for (const id of ids) sel.append(el('option', { value: id, text: id }));
+  if (!ids.includes(model)) model = ids[0] ?? DEFAULT_MODEL;
+  sel.value = model;
 }
 
 // ---- wiring -------------------------------------------------------------------------------
@@ -282,11 +334,15 @@ function init() {
   $('set-system').value = settings.system;
   $('set-max').value = settings.maxTokens;
   $('set-think').checked = settings.think;
+  $('set-studio-url').value = settings.studioUrl;
   const persist = () => {
-    settings = { system: $('set-system').value, maxTokens: Number($('set-max').value) || 512, think: $('set-think').checked };
+    const url = $('set-studio-url').value.trim();
+    settings = { system: $('set-system').value, maxTokens: Number($('set-max').value) || 512, think: $('set-think').checked, studioUrl: /^https:\/\//.test(url) ? url : '' };
     store.save('zc.settings', settings);
+    $('studio-start').href = settings.studioUrl || STUDIO_URL;
   };
-  for (const id of ['set-system', 'set-max', 'set-think']) $(id).addEventListener('change', persist);
+  for (const id of ['set-system', 'set-max', 'set-think', 'set-studio-url']) $(id).addEventListener('change', persist);
+  $('model').addEventListener('change', () => { model = $('model').value; store.save('zc.model', model); });
 
   $('new-chat').onclick = newChat;
   $('usage-refresh').onclick = refreshUsage;
@@ -306,8 +362,12 @@ function init() {
   if (!current()) currentId = chats[0]?.id ?? null;
   render();
   refreshUsage();
-  setInterval(() => { if (!document.hidden) refreshUsage(); }, 60_000);
-  api('models').then(({ res, body }) => { if (res.ok && body?.data?.[0]?.id) model = body.data[0].id; }).catch(() => {});
+  refreshStudio();
+  setInterval(() => { if (!document.hidden) { refreshUsage(); refreshStudio(); } }, 60_000);
+  // A workspace being started by hand shows up within a minute; poll faster after a click.
+  $('studio-start').addEventListener('click', () => { for (const s of [45, 90, 150, 240]) setTimeout(refreshStudio, s * 1000); });
+  fillModels([model]);
+  api('models').then(({ res, body }) => { if (res.ok && body?.data?.length) fillModels(body.data.map((m) => m.id)); }).catch(() => {});
 }
 
 init();

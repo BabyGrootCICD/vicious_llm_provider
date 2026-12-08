@@ -75,7 +75,7 @@ deny contains "sandbox must stay disabled until the PoC gate passes" if {
 deny contains msg if {
 	is_policy
 	some name, _ in input.providers
-	not name in {"tencent", "alibaba"}
+	not name in {"tencent", "studio", "alibaba"}
 	msg := sprintf("unknown provider: %s", [name])
 }
 
@@ -112,7 +112,31 @@ deny contains msg if {
 
 deny contains "routing.order must start with tencent.models" if {
 	is_policy
-	input.routing.order[0] != "tencent.models"
+	not input.routing.order[0] in {"tencent.models", "tencent.studio"}
+}
+
+deny contains "routing.order must include tencent.models" if {
+	is_policy
+	not "tencent.models" in {o | some o in input.routing.order}
+}
+
+# Cloud Studio free GPU: never more minutes than the official free 10,000/month.
+deny contains "providers.studio.gpu_free_minutes_monthly must be 1..10000" if {
+	is_policy
+	input.providers.studio
+	m := object.get(input.providers.studio, "gpu_free_minutes_monthly", 0)
+	not m >= 1
+}
+
+deny contains "providers.studio.gpu_free_minutes_monthly must be 1..10000" if {
+	is_policy
+	input.providers.studio.gpu_free_minutes_monthly > 10000
+}
+
+deny contains "providers.studio.role must be self_hosted" if {
+	is_policy
+	input.providers.studio
+	input.providers.studio.role != "self_hosted"
 }
 
 deny contains "routing.order must not contain sandbox" if {
@@ -206,7 +230,7 @@ deny contains msg if {
 	is_registry
 	some m in input.models
 	some r in m.routes
-	not r.provider in {"tencent", "alibaba"}
+	not r.provider in {"tencent", "studio", "alibaba"}
 	msg := sprintf("model %s routes to unknown provider %s", [m.id, r.provider])
 }
 

@@ -2,6 +2,32 @@
   "_comment": "Public model ids exposed by the gateway. Each route maps to an upstream model id that must ALSO appear in config/policy.json providers.<name>.allowed_models. Empty until accounts are registered and verified. See docs/REGISTRATION.md.",
   "models": [
     {
+      "id": "llama3.2-abliterate",
+      "_comment": "Uncensored Llama 3.2 3B (abliterated) on the Cloud Studio free GPU. While the workspace is stopped, or for tool calls, the request falls back to Makers deepseek-v4-flash (x-zero-cost-provider says which one answered). Prefix a message with /search to have the workspace run SearXNG first (studio only).",
+      "capabilities": {
+        "chat": true,
+        "stream": true,
+        "tools": true,
+        "json": false
+      },
+      "routes": [
+        {
+          "provider": "studio",
+          "upstream": "huihui_ai/llama3.2-abliterate:3b",
+          "capabilities": {
+            "chat": true,
+            "stream": true,
+            "tools": false,
+            "json": false
+          }
+        },
+        {
+          "provider": "tencent",
+          "upstream": "@makers/deepseek-v4-flash"
+        }
+      ]
+    },
+    {
       "id": "deepseek-v4-flash",
       "_comment": "tools verified upstream 2026-11-28 (tool_calls returned); json stays false until verified",
       "capabilities": {

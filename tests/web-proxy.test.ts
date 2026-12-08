@@ -35,7 +35,9 @@ function deps(gateway = async () => new Response('{}', { headers: { 'content-typ
   };
 }
 
-test('only the four chat-page routes are forwarded', () => {
+test('only the five chat-page routes are forwarded', () => {
+  assert.equal(resolveRoute('GET', '/api/studio'), '/v1/studio/usage');
+  assert.equal(resolveRoute('POST', '/api/studio'), null, 'heartbeats come from the workspace, never the browser');
   assert.equal(resolveRoute('POST', '/api/chat/completions'), '/v1/chat/completions');
   assert.equal(resolveRoute('GET', '/api/usage'), '/v1/usage');
   assert.equal(resolveRoute('POST', '/api/renewal-check'), '/v1/renewal-check');

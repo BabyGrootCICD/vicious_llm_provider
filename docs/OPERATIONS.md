@@ -35,6 +35,16 @@ If the evidence goes stale, the gateway stops routing on its own (`ZERO_COST_BIL
 - Reasoning is off by default (`limits.default_thinking: "disabled"`). Measured: the same prompt costs 47 tokens with reasoning and 8 without. Clients can opt in per request with `"thinking":{"type":"enabled"}`.
 - When the cap is hit, every chat returns 503 `ZERO_COST_CAPACITY_EXHAUSTED`. Nothing is billed. Limits can be lowered in `free_tier.resources`, never raised above the official values (the Rust policy check and Conftest reject it).
 
+## Cloud Studio GPU (studio/)
+- The free GPU workspace has **no API** and is **billed past 10,000 min/month**. Only
+  `studio/watchdog.py` inside it enforces the 8,000-minute cap and the 10-minute idle stop.
+- Chat page status = gateway ledger (`GET /v1/studio/usage`). Every few days compare it with the
+  Cloud Studio console: the page must show **at least** the console's minutes.
+- Turn it off entirely: `studio_live = false` (Terraform) and stop the workspace in the console.
+- Any month-to-date spend still trips the hourly cost guard (account-wide), which deletes the
+  Makers project; it cannot stop the workspace, so stop that in the console.
+- See [studio/README.md](../studio/README.md) for setup, rebuild and the checks to do by hand once.
+
 ## Deploy, roll back, stop
 ```bash
 scripts/deploy.sh check                          # prerequisites + evidence freshness

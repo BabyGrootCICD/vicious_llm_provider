@@ -58,6 +58,10 @@ load_secrets() {
   fi
   local mk; mk="$(read_kv "$le" permenent_key)"; [[ -n "$mk" ]] || mk="$(read_kv "$le" MAKERS_MODELS_KEY)"
   [[ -n "$mk" && -z "${TF_VAR_ai_gateway_api_key:-}" ]] && export TF_VAR_ai_gateway_api_key="$mk"
+  local sk; sk="$(read_kv "$le" STUDIO_API_KEY)"
+  [[ -n "$sk" && -z "${TF_VAR_studio_api_key:-}" ]] && export TF_VAR_studio_api_key="$sk"
+  local su; su="$(read_kv "$le" STUDIO_BASE_URL)"
+  [[ -n "$su" && -z "${TF_VAR_studio_base_url:-}" ]] && export TF_VAR_studio_base_url="$su"
   local ak; ak="$(read_kv "$le" ALIBABA_API_KEY)"
   [[ -n "$ak" && -z "${TF_VAR_alibaba_api_key:-}" ]] && export TF_VAR_alibaba_api_key="$ak"
   : "${ZC_DEPLOYER_SECRET_ID:=$(read_kv "$ROOT/.ignore/deployer.env" ZC_DEPLOYER_SECRET_ID)}"

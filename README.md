@@ -5,6 +5,12 @@ A headless, OpenAI-compatible LLM gateway. **Tencent EdgeOne Makers Free.(to be 
 
 **Status (v0.3.0):** the gateway, routing, ledger, preflight and tests are implemented. **Both providers are disabled** until the accounts are registered and evidence is recorded (see [docs/REGISTRATION.md](docs/REGISTRATION.md)). Live calls have not been exercised against real accounts yet.
 
+**Uncensored model (2026-12):** `llama3.2-abliterate` runs `huihui_ai/llama3.2-abliterate:3b` on the
+Tencent Cloud Studio **free** GPU (self-hosted, hard-capped at 8,000 of the 10,000 free minutes a month,
+10-minute idle stop) with SearXNG web search, and falls back to Makers DeepSeek while that workspace is
+stopped: see [studio/README.md](studio/README.md). The same model runs locally on a Mac: see
+[local/README.md](local/README.md).
+
 ## Quick start (Node.js 22+, no npm dependencies)
 ```bash
 npm test                     # offline tests
@@ -25,6 +31,7 @@ curl -s -H "authorization: Bearer $MOCK_GATEWAY_TOKEN" -d '{"model":"mock-model"
 | `GET /health` | Edge Function | Liveness only |
 | `GET /v1/models` | Cloud Function | Lists only models with an admitted route |
 | `POST /v1/chat/completions` | Cloud Function | Non-streaming and SSE; tools and `response_format` only when the route declares the capability |
+| `GET\|POST /v1/studio/usage` | Cloud Function | Cloud Studio GPU minutes this month (GET), watchdog heartbeat (POST) |
 
 ## Layout
 - `cloud-functions/`, `edge-functions/`: Makers file-based routes

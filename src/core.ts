@@ -85,7 +85,7 @@ export interface DailyReport { policy_ok: boolean; ledger_configured: boolean; a
 /** Only the live flags are passed into the core: provider secrets never cross the boundary. */
 export function liveEnv(env: Record<string, unknown> = {}): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const k of ['TENCENT_LIVE', 'ALIBABA_LIVE']) if (typeof env[k] === 'string') out[k] = env[k] as string;
+  for (const k of ['TENCENT_LIVE', 'STUDIO_LIVE', 'ALIBABA_LIVE']) if (typeof env[k] === 'string') out[k] = env[k] as string;
   return out;
 }
 
@@ -115,6 +115,7 @@ export const servableModels = (a: { policy: unknown; registry: unknown; evidence
   call('servable_models', { ...a, env: liveEnv(a.env) });
 export const dailyReport = (a: { policy: unknown; registry: unknown; evidence: unknown; env: Record<string, unknown>; ledger_configured: boolean; now: number }): DailyReport =>
   call('daily_report', { ...a, env: liveEnv(a.env) });
+export const studioMinuteCap = (policy: unknown): number => call('studio_minute_cap', { policy });
 export const coreVersion = (): string => call('version');
 
 // ---- free tier (crates/zc-core/src/free_tier.rs) --------------------------------------

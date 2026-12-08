@@ -35,3 +35,8 @@ src/core.wasm.generated.ts
 
 # Cloudflare wrangler local state
 .wrangler/
+
+# Local stack: SearXNG secret and generated files
+local/searxng/settings.yml
+local/searxng/uwsgi.ini
+__pycache__/

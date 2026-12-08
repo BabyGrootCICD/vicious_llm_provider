@@ -19,6 +19,9 @@ locals {
     TENCENT_LIVE         = var.tencent_live ? "1" : "0"
     AI_GATEWAY_BASE_URL  = var.ai_gateway_base_url
     AI_GATEWAY_API_KEY   = var.ai_gateway_api_key
+    STUDIO_LIVE          = var.studio_live ? "1" : "0"
+    STUDIO_BASE_URL      = var.studio_base_url
+    STUDIO_API_KEY       = var.studio_api_key
     ALIBABA_LIVE         = var.alibaba_live ? "1" : "0"
     ALIBABA_BASE_URL     = var.alibaba_base_url
     ALIBABA_API_KEY      = var.alibaba_api_key
@@ -49,6 +52,10 @@ resource "terraform_data" "zero_cost_gate" {
     precondition {
       condition     = !var.tencent_live || local.policy.providers.tencent.enabled
       error_message = "tencent_live=true requires providers.tencent.enabled=true in config/policy.json."
+    }
+    precondition {
+      condition     = !var.studio_live || (local.policy.providers.studio.enabled && var.studio_base_url != "" && var.studio_api_key != "")
+      error_message = "studio_live=true requires providers.studio.enabled=true plus studio_base_url and studio_api_key."
     }
     precondition {
       condition     = !var.alibaba_live || (local.policy.providers.alibaba.enabled && var.alibaba_base_url != "" && var.alibaba_api_key != "")
