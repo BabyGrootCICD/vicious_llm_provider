@@ -8,8 +8,8 @@ A headless, OpenAI-compatible LLM gateway. **Tencent EdgeOne Makers Free.(to be 
 **Uncensored model (2026-12):** `llama3.2-abliterate` runs `huihui_ai/llama3.2-abliterate:3b` on the
 Tencent Cloud Studio **free** GPU (self-hosted, hard-capped at 8,000 of the 10,000 free minutes a month,
 10-minute idle stop) with SearXNG web search, and falls back to Makers DeepSeek while that workspace is
-stopped: see [studio/README.md](studio/README.md). The same model runs locally on a Mac: see
-[local/README.md](local/README.md).
+stopped: see [studio/README.md](studio/README.md). The [local Mac setup](local/README.md) uses native
+Ollama with Llama 3.1 8B, SearXNG web search, and local document retrieval in Open WebUI.
 
 ## Quick start (Node.js 22+, no npm dependencies)
 ```bash
