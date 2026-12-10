@@ -22,6 +22,9 @@ locals {
     STUDIO_LIVE          = var.studio_live ? "1" : "0"
     STUDIO_BASE_URL      = var.studio_base_url
     STUDIO_API_KEY       = var.studio_api_key
+    MODAL_LIVE           = var.modal_live ? "1" : "0"
+    MODAL_BASE_URL       = var.modal_base_url
+    MODAL_API_KEY        = var.modal_api_key
     ALIBABA_LIVE         = var.alibaba_live ? "1" : "0"
     ALIBABA_BASE_URL     = var.alibaba_base_url
     ALIBABA_API_KEY      = var.alibaba_api_key
@@ -56,6 +59,10 @@ resource "terraform_data" "zero_cost_gate" {
     precondition {
       condition     = !var.studio_live || (local.policy.providers.studio.enabled && var.studio_base_url != "" && var.studio_api_key != "")
       error_message = "studio_live=true requires providers.studio.enabled=true plus studio_base_url and studio_api_key."
+    }
+    precondition {
+      condition     = !var.modal_live || (local.policy.providers.modal.enabled && var.modal_base_url != "" && var.modal_api_key != "")
+      error_message = "modal_live=true requires providers.modal.enabled=true plus modal_base_url and modal_api_key."
     }
     precondition {
       condition     = !var.alibaba_live || (local.policy.providers.alibaba.enabled && var.alibaba_base_url != "" && var.alibaba_api_key != "")

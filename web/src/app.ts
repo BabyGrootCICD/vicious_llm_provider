@@ -5,7 +5,7 @@
 const $ = (id: string): any => document.getElementById(id);
 const DEFAULT_MODEL = 'llama3.2-abliterate';
 const STUDIO_URL = 'https://ide.cloud.tencent.com/';
-const PROVIDERS = { studio: 'Cloud Studio GPU · llama3.2-abliterate', tencent: 'Makers · DeepSeek V4 Flash', alibaba: 'Alibaba Model Studio' };
+const PROVIDERS = { studio: 'Cloud Studio GPU · llama3.2-abliterate', modal: 'Modal GPU · gemma-4-31b-heretic', tencent: 'Makers · DeepSeek V4 Flash', alibaba: 'Alibaba Model Studio' };
 const LABELS = {
   model_tokens: 'Model tokens',
   cloud_executions: 'Cloud Function calls',

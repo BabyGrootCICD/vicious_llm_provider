@@ -23,6 +23,13 @@ pub const STUDIO_OFFICIAL_FREE_MINUTES: i64 = 10_000;
 pub const STUDIO_SOURCE: &str = "https://cloud.tencent.com/document/api/1039/80553";
 /// Idle auto-stop bounds for the workspace watchdog (studio/watchdog.py).
 pub const STUDIO_IDLE_MINUTES_MAX: i64 = 30;
+/// Modal Starter plan: free compute credit per UTC calendar month (`modal billing summary`,
+/// https://modal.com/pricing, read 2026-12-10). The policy may lower it, never raise it.
+pub const MODAL_STARTER_CREDIT_USD: f64 = 30.0;
+pub const MODAL_SOURCE: &str = "https://modal.com/pricing";
+/// Scale-to-zero bounds for the Modal GPU container (`scaledown_window`, modal_llm/app.py).
+pub const MODAL_IDLE_SECONDS_MIN: i64 = 60;
+pub const MODAL_IDLE_SECONDS_MAX: i64 = 900;
 
 const ALLOWED_RESOURCES: [&str; 6] = [
     "edge_functions",
@@ -32,9 +39,10 @@ const ALLOWED_RESOURCES: [&str; 6] = [
     "kv",
     "blob",
 ];
-const KNOWN_PROVIDERS: [&str; 3] = ["tencent", "studio", "alibaba"];
-const ROUTE_TARGETS: [(&str, &str); 3] = [
+const KNOWN_PROVIDERS: [&str; 4] = ["tencent", "studio", "modal", "alibaba"];
+const ROUTE_TARGETS: [(&str, &str); 4] = [
     ("tencent.studio", "studio"),
+    ("modal.serverless", "modal"),
     ("tencent.models", "tencent"),
     ("alibaba.model_studio", "alibaba"),
 ];
@@ -189,6 +197,9 @@ pub fn validate_policy(p: &Value) -> PolicyCheck {
     }
     if let Some(s) = at(p, &["providers", "studio"]).filter(|s| truthy(Some(s))) {
         validate_studio(s, &mut err);
+    }
+    if let Some(m) = at(p, &["providers", "modal"]).filter(|m| truthy(Some(m))) {
+        validate_modal(m, &mut err);
     }
     if let Some(a) = at(p, &["providers", "alibaba"]).filter(|a| truthy(Some(a))) {
         if !eq_str(at(a, &["role"]), "fallback") {
@@ -352,6 +363,55 @@ fn validate_studio(s: &Value, err: &mut impl FnMut(String)) {
     }
 }
 
+/// `providers.modal`: llama.cpp on a Modal GPU, paid from the Starter plan's monthly credit. The
+/// app (modal_llm/app.py) meters its own cost and refuses GPU work at credit × safety ratio; the
+/// Modal workspace budget and a $0 spend limit are the hard stop (checked through evidence).
+fn validate_modal(m: &Value, err: &mut impl FnMut(String)) {
+    if !eq_str(at(m, &["role"]), "self_hosted") {
+        err("providers.modal.role must be \"self_hosted\"".into());
+    }
+    if !is_bool(at(m, &["enabled"])) {
+        err("providers.modal.enabled must be boolean".into());
+    }
+    if !eq_str(at(m, &["service"]), "modal-starter-credits") {
+        err("providers.modal.service must be \"modal-starter-credits\"".into());
+    }
+    if arr(at(m, &["allowed_models"])).is_none() {
+        err("providers.modal.allowed_models must be an array".into());
+    }
+    if !num(at(m, &["monthly_credit_usd"]))
+        .is_some_and(|c| c > 0.0 && c <= MODAL_STARTER_CREDIT_USD)
+    {
+        err(format!(
+            "providers.modal.monthly_credit_usd must be in (0, {MODAL_STARTER_CREDIT_USD}] (Starter credit)"
+        ));
+    }
+    if !int(at(m, &["idle_stop_seconds"]))
+        .is_some_and(|s| (MODAL_IDLE_SECONDS_MIN..=MODAL_IDLE_SECONDS_MAX).contains(&s))
+    {
+        err(format!(
+            "providers.modal.idle_stop_seconds must be {MODAL_IDLE_SECONDS_MIN}..={MODAL_IDLE_SECONDS_MAX}"
+        ));
+    }
+    if !num_eq(at(m, &["max_containers"]), 1.0) {
+        err("providers.modal.max_containers must be 1".into());
+    }
+    if !eq_str(at(m, &["quota_source"]), MODAL_SOURCE) {
+        err(format!(
+            "providers.modal.quota_source must be {MODAL_SOURCE}"
+        ));
+    }
+}
+
+/// Dollars the Modal app may meter per month: credit (≤ Starter credit) × `budget_safety_ratio`.
+pub fn modal_usd_cap(policy: &Value) -> f64 {
+    let ratio = num(at(policy, &["billing", "budget_safety_ratio"])).unwrap_or(0.0);
+    let c = num(at(policy, &["providers", "modal", "monthly_credit_usd"]))
+        .unwrap_or(0.0)
+        .clamp(0.0, MODAL_STARTER_CREDIT_USD);
+    (c * ratio * 100.0).floor() / 100.0
+}
+
 /// GPU minutes the watchdog may use per month: official free minutes × `budget_safety_ratio`.
 pub fn studio_minute_cap(policy: &Value) -> i64 {
     let ratio = num(at(policy, &["billing", "budget_safety_ratio"])).unwrap_or(0.0);
@@ -412,7 +472,19 @@ pub fn check_payment_card(t: &Value, policy: &Value, now: i64) -> Option<&'stati
     let Some(rule) = rule.filter(|r| eq_str(at(r, &["allowed"]), "capped_only")) else {
         return Some("tencent_payment_method_bound");
     };
-    let Some(c) = at(t, &["payment_card"]).filter(|c| c.is_object()) else {
+    if let Some(r) = check_capped_card(at(t, &["payment_card"]), rule, now) {
+        return Some(r);
+    }
+    // Billing Center -> Account Info -> "Auto Payment" makes Tencent pull money from the card on its own.
+    if !is_false(at(t, &["auto_payment"])) {
+        return Some("tencent_auto_payment_enabled");
+    }
+    None
+}
+
+/// The card itself: an allowed capped type, a hard limit within policy, no auto top-up, fresh.
+fn check_capped_card(c: Option<&Value>, rule: &Value, now: i64) -> Option<&'static str> {
+    let Some(c) = c.filter(|c| c.is_object()) else {
         return Some("payment_card_undocumented");
     };
     if !str_of(at(c, &["type"])).is_some_and(|ty| arr_has_str(at(rule, &["allowed_types"]), ty)) {
@@ -428,9 +500,43 @@ pub fn check_payment_card(t: &Value, policy: &Value, now: i64) -> Option<&'stati
     if !fresh(at(c, &["verified_at"]), now) {
         return Some("payment_card_evidence_stale");
     }
-    // Billing Center -> Account Info -> "Auto Payment" makes Tencent pull money from the card on its own.
-    if !is_false(at(t, &["auto_payment"])) {
-        return Some("tencent_auto_payment_enabled");
+    None
+}
+
+/// Modal account evidence. Modal needs a card before any GPU runs, so the card must be capped,
+/// the workspace budget must not exceed the credit, and the spend limit (net charges after
+/// credits) must be 0: past the credit Modal stops the work instead of charging the card.
+pub fn check_modal_evidence(m: Option<&Value>, now: i64, policy: &Value) -> Option<&'static str> {
+    let Some(m) = m.filter(|m| m.is_object()) else {
+        return Some("no_modal_evidence");
+    };
+    if !eq_str(at(m, &["plan"]), "starter") {
+        return Some("modal_plan_not_starter");
+    }
+    if !num_eq(at(m, &["spend_limit_usd"]), 0.0) {
+        return Some("modal_spend_limit_not_zero");
+    }
+    let credit = num(at(policy, &["providers", "modal", "monthly_credit_usd"])).unwrap_or(0.0);
+    if !num(at(m, &["workspace_budget_usd"])).is_some_and(|b| b > 0.0 && b <= credit) {
+        return Some("modal_budget_above_credit");
+    }
+    if is_true(at(m, &["payment_method_bound"])) {
+        let Some(rule) = at(policy, &["billing", "payment_card"])
+            .filter(|r| r.is_object() && eq_str(at(r, &["allowed"]), "capped_only"))
+        else {
+            return Some("modal_payment_method_bound");
+        };
+        if let Some(r) = check_capped_card(at(m, &["payment_card"]), rule, now) {
+            return Some(r);
+        }
+    } else if !is_false(at(m, &["payment_method_bound"])) {
+        return Some("modal_payment_method_bound");
+    }
+    if !fresh(at(m, &["verified_at"]), now) {
+        return Some("modal_evidence_stale");
+    }
+    if !operator_ok(m) {
+        return Some("modal_evidence_no_operator");
     }
     None
 }
@@ -615,6 +721,13 @@ pub fn admit_provider(
                 now,
                 policy,
             ))
+        }
+        // A separate Modal account: its own evidence, not Tencent's.
+        "modal" => {
+            if !eq_str(at(env, &["MODAL_LIVE"]), "1") {
+                return Admission::deny("live_flag_off");
+            }
+            Admission::from(check_modal_evidence(at(evidence, &["modal"]), now, policy))
         }
         "alibaba" => {
             if !eq_str(at(env, &["ALIBABA_LIVE"]), "1") {

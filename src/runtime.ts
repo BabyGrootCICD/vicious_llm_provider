@@ -8,6 +8,7 @@ import { createBreaker, type Breaker } from './breaker.ts';
 import { parseTokenHashes, createRateLimiter, type RateLimiter } from './auth.ts';
 import { createTencentProvider } from '../providers/tencent/models.ts';
 import { createStudioProvider } from '../providers/tencent/studio.ts';
+import { createModalProvider } from '../providers/modal.ts';
 import { createAlibabaProvider } from '../providers/alibaba/model-studio.ts';
 import type { Provider } from '../providers/types.ts';
 import type { LogSink } from './log.ts';
@@ -100,6 +101,7 @@ export function buildDeps(env: Env = {}, overrides: DepsOverrides = {}): Deps {
     providers: overrides.providers ?? {
       tencent: createTencentProvider(env),
       studio: createStudioProvider(env),
+      modal: createModalProvider(env),
       alibaba: createAlibabaProvider(env),
     },
     logSink: overrides.logSink,

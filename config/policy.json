@@ -79,6 +79,19 @@
         "huihui_ai/llama3.2-abliterate:3b"
       ]
     },
+    "modal": {
+      "_comment": "llama.cpp on a Modal GPU (modal_llm/), paid only from the Starter plan's monthly credit (UTC calendar month). The app meters its own cost and the workspace billing summary, and refuses GPU work at monthly_credit_usd x budget_safety_ratio (503 modal_budget_exhausted -> next route). Modal needs a card before any GPU runs: evidence must show a capped card, workspace budget <= credit and spend limit 0. One container at most, scaled to zero after idle_stop_seconds.",
+      "role": "self_hosted",
+      "enabled": true,
+      "service": "modal-starter-credits",
+      "quota_source": "https://modal.com/pricing",
+      "monthly_credit_usd": 30,
+      "idle_stop_seconds": 300,
+      "max_containers": 1,
+      "allowed_models": [
+        "gemma-4-31b-heretic"
+      ]
+    },
     "alibaba": {
       "role": "fallback",
       "enabled": false,
@@ -113,6 +126,7 @@
     "strategy": "primary_then_fallback",
     "order": [
       "tencent.studio",
+      "modal.serverless",
       "tencent.models",
       "alibaba.model_studio"
     ],

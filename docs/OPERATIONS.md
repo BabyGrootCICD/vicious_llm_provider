@@ -45,6 +45,14 @@ If the evidence goes stale, the gateway stops routing on its own (`ZERO_COST_BIL
   Makers project; it cannot stop the workspace, so stop that in the console.
 - See [studio/README.md](../studio/README.md) for setup, rebuild and the checks to do by hand once.
 
+## Modal GPU (modal_llm/)
+- Paid only from the Starter **$30/month** credit (UTC month). Hard stop: Modal workspace budget
+  ≤ $30 and spend limit $0 (dashboard). The app refuses GPU work at $24 metered
+  (`GET <modal api>/usage`), answering 503 `modal_budget_exhausted` → the gateway falls back.
+- Every few days compare `modal billing summary` with `/usage`: `usd_used` must be **≥** Modal's.
+- Turn it off: `modal app stop zc-uncensored` and/or `modal_live = false` (Terraform).
+- See [modal_llm/README.md](../modal_llm/README.md).
+
 ## Deploy, roll back, stop
 ```bash
 scripts/deploy.sh check                          # prerequisites + evidence freshness

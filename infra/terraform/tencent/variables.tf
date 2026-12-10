@@ -68,6 +68,12 @@ variable "studio_live" {
   default     = false
 }
 
+variable "modal_live" {
+  description = "Sets MODAL_LIVE=1: route gemma-4-31b-heretic to the Modal GPU app (modal_llm/). Requires providers.modal.enabled=true, modal_base_url, modal_api_key and passing `modal` evidence."
+  type        = bool
+  default     = false
+}
+
 variable "allow_production" {
   description = "Must be true to invoke the Production deployment action. scripts/iac.sh sets it only when CONFIRM_ZERO_COST=yes."
   type        = bool
@@ -134,6 +140,23 @@ variable "studio_base_url" {
 
 variable "studio_api_key" {
   description = "Bearer key checked by studio/proxy.py (STUDIO_API_KEY in the workspace). Empty = not set."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "modal_base_url" {
+  description = "URL of the Modal api function, ending in /v1 (https://<workspace>--zc-uncensored-api.modal.run/v1). Empty = not set."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.modal_base_url == "" || can(regex("^https://[^/]+\\.modal\\.run/v1/?$", var.modal_base_url))
+    error_message = "modal_base_url must be https://<...>.modal.run/v1."
+  }
+}
+
+variable "modal_api_key" {
+  description = "Bearer key checked by modal_llm/app.py (MODAL_API_KEY in the Modal secret zc-modal). Empty = not set."
   type        = string
   sensitive   = true
   default     = ""

@@ -28,6 +28,32 @@
       ]
     },
     {
+      "id": "gemma-4-31b-heretic",
+      "_comment": "Uncensored Gemma 4 31B (Heretic decensoring, mradermacher Q4_K_M GGUF) on a Modal GPU via llama.cpp (modal_llm/). Cold start ~1-2 min. Over the monthly credit cap, or while Modal is unreachable, it falls back to Makers deepseek-v4-flash (x-zero-cost-provider says which one answered). tools/json stay false on the modal route until verified there.",
+      "capabilities": {
+        "chat": true,
+        "stream": true,
+        "tools": true,
+        "json": false
+      },
+      "routes": [
+        {
+          "provider": "modal",
+          "upstream": "gemma-4-31b-heretic",
+          "capabilities": {
+            "chat": true,
+            "stream": true,
+            "tools": false,
+            "json": false
+          }
+        },
+        {
+          "provider": "tencent",
+          "upstream": "@makers/deepseek-v4-flash"
+        }
+      ]
+    },
+    {
       "id": "deepseek-v4-flash",
       "_comment": "tools verified upstream 2026-11-28 (tool_calls returned); json stays false until verified",
       "capabilities": {

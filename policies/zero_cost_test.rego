@@ -86,3 +86,21 @@ test_free_tier_unknown_resource_denied if {
 test_free_tier_missing_denied if {
 	"free_tier is required" in main.deny with input as object.remove(good_policy, ["free_tier"])
 }
+
+modal_policy := object.union(good_policy, {"providers": object.union(good_policy.providers, {"modal": {
+	"role": "self_hosted", "enabled": true, "monthly_credit_usd": 30, "max_containers": 1,
+}})})
+
+test_modal_within_credit_passes if {
+	count(main.deny) == 0 with input as modal_policy
+}
+
+test_modal_credit_above_starter_denied if {
+	p := object.union(modal_policy, {"providers": object.union(modal_policy.providers, {"modal": object.union(modal_policy.providers.modal, {"monthly_credit_usd": 31})})})
+	"providers.modal.monthly_credit_usd must be in (0, 30]" in main.deny with input as p
+}
+
+test_modal_two_containers_denied if {
+	p := object.union(modal_policy, {"providers": object.union(modal_policy.providers, {"modal": object.union(modal_policy.providers.modal, {"max_containers": 2})})})
+	"providers.modal.max_containers must be 1" in main.deny with input as p
+}

@@ -75,7 +75,7 @@ deny contains "sandbox must stay disabled until the PoC gate passes" if {
 deny contains msg if {
 	is_policy
 	some name, _ in input.providers
-	not name in {"tencent", "studio", "alibaba"}
+	not name in {"tencent", "studio", "modal", "alibaba"}
 	msg := sprintf("unknown provider: %s", [name])
 }
 
@@ -137,6 +137,31 @@ deny contains "providers.studio.role must be self_hosted" if {
 	is_policy
 	input.providers.studio
 	input.providers.studio.role != "self_hosted"
+}
+
+# Modal GPU: paid only from the Starter credit (never more than $30/month), one container.
+deny contains "providers.modal.monthly_credit_usd must be in (0, 30]" if {
+	is_policy
+	input.providers.modal
+	c := object.get(input.providers.modal, "monthly_credit_usd", 0)
+	not c > 0
+}
+
+deny contains "providers.modal.monthly_credit_usd must be in (0, 30]" if {
+	is_policy
+	input.providers.modal.monthly_credit_usd > 30
+}
+
+deny contains "providers.modal.role must be self_hosted" if {
+	is_policy
+	input.providers.modal
+	input.providers.modal.role != "self_hosted"
+}
+
+deny contains "providers.modal.max_containers must be 1" if {
+	is_policy
+	input.providers.modal
+	object.get(input.providers.modal, "max_containers", 0) != 1
 }
 
 deny contains "routing.order must not contain sandbox" if {
@@ -230,7 +255,7 @@ deny contains msg if {
 	is_registry
 	some m in input.models
 	some r in m.routes
-	not r.provider in {"tencent", "studio", "alibaba"}
+	not r.provider in {"tencent", "studio", "modal", "alibaba"}
 	msg := sprintf("model %s routes to unknown provider %s", [m.id, r.provider])
 }
 

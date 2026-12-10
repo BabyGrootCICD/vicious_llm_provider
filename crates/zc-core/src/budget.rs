@@ -18,7 +18,8 @@ pub fn limit_for(policy: &Value, evidence: &Value, provider: &str, model: &str) 
     let ratio = num(at(policy, &["billing", "budget_safety_ratio"])).unwrap_or(0.0);
     match provider {
         "tencent" => free_tier::cap(policy, "model_tokens"),
-        "studio" => STUDIO_TOKEN_CAP,
+        // Modal dollars are capped by the app's own credit meter (modal_llm/meter.py).
+        "studio" | "modal" => STUDIO_TOKEN_CAP,
         "alibaba" => arr(at(evidence, &["alibaba", "models"]))
             .and_then(|ms| {
                 ms.iter()
@@ -47,10 +48,10 @@ pub fn ledger_key(policy: &Value, provider: &str, model: &str, now: i64) -> Stri
     if provider == "tencent" {
         return free_tier::key(policy, "model_tokens", now);
     }
-    if provider == "studio" {
+    if provider == "studio" || provider == "modal" {
         let start = crate::time::to_iso(free_tier::cycle_start(policy, now));
         return format!(
-            "budget/studio/{}/{}",
+            "budget/{provider}/{}/{}",
             encode_uri_component(model),
             &start[..10]
         );

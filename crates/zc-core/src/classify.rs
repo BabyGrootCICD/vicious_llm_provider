@@ -82,10 +82,25 @@ pub fn classify_studio(status: i64, code: Option<&str>) -> Failure {
     }
 }
 
+/// llama.cpp on Modal behind modal_llm/app.py. The app answers 503 `modal_budget_exhausted` once
+/// its credit meter reaches the cap: that is quota exhaustion (next route, no retry, no kill
+/// switch: the credit resets next month). Cold starts, timeouts and 5xx fall back like studio.
+pub fn classify_modal(status: i64, code: Option<&str>) -> Failure {
+    let c = code.map(str::to_owned);
+    match (status, code) {
+        (503, Some("modal_budget_exhausted")) => Failure::new("quota_exhausted", c, None),
+        (401 | 403, _) => Failure::new("auth", c, None),
+        (404 | 408 | 429, _) => Failure::new("unavailable", c, None),
+        (s, _) if s >= 500 || s == 0 => Failure::new("unavailable", c, None),
+        _ => Failure::new("client_error", c, None),
+    }
+}
+
 pub fn classify(provider: &str, status: i64, code: Option<&str>) -> Failure {
     match provider {
         "alibaba" => classify_alibaba(status, code),
         "studio" => classify_studio(status, code),
+        "modal" => classify_modal(status, code),
         _ => classify_tencent(status, code),
     }
 }
@@ -149,6 +164,21 @@ mod tests {
         assert_eq!(classify_tencent(429, None).kind, "quota_exhausted");
         assert_eq!(classify_tencent(503, None).kind, "unavailable");
         assert_eq!(classify_tencent(400, None).kind, "client_error");
+    }
+
+    #[test]
+    fn modal_cap_is_quota_exhaustion_and_cold_start_falls_back() {
+        let f = classify("modal", 503, Some("modal_budget_exhausted"));
+        assert_eq!(f.kind, "quota_exhausted");
+        assert!(f.disable.is_none());
+        for s in [0, 404, 408, 429, 500, 502, 503, 504] {
+            let f = classify("modal", s, Some("x"));
+            assert_eq!(f.kind, "unavailable", "{s}");
+            assert!(f.disable.is_none());
+        }
+        assert_eq!(classify("modal", 401, None).kind, "auth");
+        assert!(classify("modal", 401, None).disable.is_none());
+        assert_eq!(classify("modal", 400, None).kind, "client_error");
     }
 
     #[test]

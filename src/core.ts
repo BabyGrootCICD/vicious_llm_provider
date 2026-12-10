@@ -85,7 +85,7 @@ export interface DailyReport { policy_ok: boolean; ledger_configured: boolean; a
 /** Only the live flags are passed into the core: provider secrets never cross the boundary. */
 export function liveEnv(env: Record<string, unknown> = {}): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const k of ['TENCENT_LIVE', 'STUDIO_LIVE', 'ALIBABA_LIVE']) if (typeof env[k] === 'string') out[k] = env[k] as string;
+  for (const k of ['TENCENT_LIVE', 'STUDIO_LIVE', 'MODAL_LIVE', 'ALIBABA_LIVE']) if (typeof env[k] === 'string') out[k] = env[k] as string;
   return out;
 }
 
