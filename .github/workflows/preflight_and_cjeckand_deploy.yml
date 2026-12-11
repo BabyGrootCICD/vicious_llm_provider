@@ -73,6 +73,8 @@ jobs:
         run: npm test
       - name: TypeScript type-check
         run: npx tsc -p tsconfig.json
+      - name: Chat page builds (web/src/app.ts -> web/build, Cloudflare Pages)
+        run: node scripts/web-build.ts
       - name: Makers artifact builds (wasm + tsc emit + layout check; no evidence, no install)
         run: target/release/zc build --no-cargo --no-install --out "$RUNNER_TEMP/artifact"
       - name: Install OPA + Conftest (checksum-verified)
@@ -212,6 +214,10 @@ jobs:
       ZC_AUDITOR_SECRET_ID: ${{ secrets.ZC_AUDITOR_SECRET_ID }}
       ZC_AUDITOR_SECRET_KEY: ${{ secrets.ZC_AUDITOR_SECRET_KEY }}
       TF_VAR_ai_gateway_api_key: ${{ secrets.MAKERS_MODELS_KEY }}
+      TF_VAR_studio_api_key: ${{ secrets.STUDIO_API_KEY }}
+      TF_VAR_studio_base_url: ${{ vars.STUDIO_BASE_URL }}
+      TF_VAR_modal_api_key: ${{ secrets.MODAL_API_KEY }}
+      TF_VAR_modal_base_url: ${{ vars.MODAL_BASE_URL }}
       TF_VAR_existing_project_id: ${{ vars.ZC_MAKERS_PROJECT_ID }}
       TF_IN_AUTOMATION: "1"
     steps:
@@ -248,6 +254,8 @@ jobs:
           GATEWAY_CLIENT_TOKEN: ${{ secrets.GATEWAY_CLIENT_TOKEN }}
           ZC_MAKERS_ZONE_ID: ${{ secrets.ZC_MAKERS_ZONE_ID }}
           TENCENT_LIVE: ${{ vars.ZC_TENCENT_LIVE || 'false' }}
+          STUDIO_LIVE: ${{ vars.ZC_STUDIO_LIVE || 'false' }}
+          MODAL_LIVE: ${{ vars.ZC_MODAL_LIVE || 'false' }}
         run: |
           set -euo pipefail
           umask 077
@@ -255,7 +263,9 @@ jobs:
           printf '%s' "$PROVIDER_EVIDENCE_JSON" > config/provider-evidence.json
           printf '%s' "$GATEWAY_CLIENT_TOKEN" > .ignore/gateway-client-token
           [[ "$TENCENT_LIVE" == "true" ]] || TENCENT_LIVE=false
-          printf 'makers_zone_id = "%s"\ntencent_live   = %s\nalibaba_live   = false\n' "$ZC_MAKERS_ZONE_ID" "$TENCENT_LIVE" \
+          [[ "$STUDIO_LIVE" == "true" ]] || STUDIO_LIVE=false
+          [[ "$MODAL_LIVE" == "true" ]] || MODAL_LIVE=false
+          printf 'makers_zone_id = "%s"\ntencent_live   = %s\nstudio_live    = %s\nmodal_live     = %s\nalibaba_live   = false\n' "$ZC_MAKERS_ZONE_ID" "$TENCENT_LIVE" "$STUDIO_LIVE" "$MODAL_LIVE" \
             > infra/terraform/tencent/terraform.tfvars
       - name: Terraform init
         run: scripts/iac.sh init

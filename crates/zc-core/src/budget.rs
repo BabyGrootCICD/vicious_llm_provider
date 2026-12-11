@@ -5,18 +5,21 @@
 //! The ledger is not transactional (Blob has no compare-and-swap). We reserve the worst case
 //! (prompt estimate + max output tokens) before each call; the 20% headroom absorbs races.
 
-use crate::json::{arr, at, int, num, truthy};
-use crate::time::month_key;
+use crate::free_tier;
+use crate::json::{arr, at, int, num};
 use serde_json::Value;
+
+/// Self-hosted Studio tokens cost nothing (the GPU time is capped by the workspace watchdog);
+/// this only bounds the ledger counter.
+pub const STUDIO_TOKEN_CAP: i64 = 1_000_000_000_000;
 
 /// Token cap for one provider/model: documented free quota × `budget_safety_ratio`.
 pub fn limit_for(policy: &Value, evidence: &Value, provider: &str, model: &str) -> i64 {
     let ratio = num(at(policy, &["billing", "budget_safety_ratio"])).unwrap_or(0.0);
     match provider {
-        "tencent" => {
-            let q = num(at(policy, &["providers", "tencent", "quota", "tokens"])).unwrap_or(0.0);
-            (q * ratio).floor() as i64
-        }
+        "tencent" => free_tier::cap(policy, "model_tokens"),
+        // Modal dollars are capped by the app's own credit meter (modal_llm/meter.py).
+        "studio" | "modal" => STUDIO_TOKEN_CAP,
         "alibaba" => arr(at(evidence, &["alibaba", "models"]))
             .and_then(|ms| {
                 ms.iter()
@@ -43,11 +46,15 @@ pub fn encode_uri_component(s: &str) -> String {
 
 pub fn ledger_key(policy: &Value, provider: &str, model: &str, now: i64) -> String {
     if provider == "tencent" {
-        return if truthy(at(policy, &["providers", "tencent", "quota", "renews"])) {
-            format!("budget/tencent/{}", month_key(now))
-        } else {
-            "budget/tencent/lifetime".into()
-        };
+        return free_tier::key(policy, "model_tokens", now);
+    }
+    if provider == "studio" || provider == "modal" {
+        let start = crate::time::to_iso(free_tier::cycle_start(policy, now));
+        return format!(
+            "budget/{provider}/{}/{}",
+            encode_uri_component(model),
+            &start[..10]
+        );
     }
     format!("budget/{provider}/{}", encode_uri_component(model))
 }
@@ -155,16 +162,12 @@ mod tests {
 
     #[test]
     fn keys() {
+        // now() = 2026-11-28T12:00Z, before the 29th anchor: still in the October cycle.
         assert_eq!(
             ledger_key(&base_policy(), "tencent", "m", now()),
-            "budget/tencent/lifetime"
+            "budget/tencent/model_tokens/2026-10-29"
         );
-        let mut p = base_policy();
-        p["providers"]["tencent"]["quota"]["renews"] = json!(true);
-        assert_eq!(
-            ledger_key(&p, "tencent", "m", now()),
-            "budget/tencent/2026-11"
-        );
+        let p = base_policy();
         assert_eq!(
             ledger_key(&p, "alibaba", "qwen/a b", now()),
             "budget/alibaba/qwen%2Fa%20b"
@@ -174,6 +177,12 @@ mod tests {
             "disabled/alibaba/%40m%2Fx"
         );
         assert_eq!(disable_key("tencent", None), "disabled/tencent");
+        assert_eq!(
+            limit_for(&base_policy(), &Value::Null, "studio", "m"),
+            STUDIO_TOKEN_CAP
+        );
+        let k = ledger_key(&base_policy(), "studio", "huihui_ai/x:3b", now());
+        assert!(k.starts_with("budget/studio/huihui_ai%2Fx%3A3b/"), "{k}");
     }
 
     #[test]

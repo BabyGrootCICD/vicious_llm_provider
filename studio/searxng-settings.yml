@@ -1,0 +1,15 @@
+# Minimal SearXNG settings for the workspace (local only, JSON output for proxy.py).
+use_default_settings: true
+general:
+  instance_name: "zc-studio"
+server:
+  bind_address: "127.0.0.1"
+  port: 8888
+  secret_key: "__SECRET__"   # start.sh replaces this with a random value
+  limiter: false
+  image_proxy: false
+search:
+  safe_search: 0
+  formats:
+    - html
+    - json

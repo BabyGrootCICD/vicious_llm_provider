@@ -11,7 +11,8 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
 use zc_core::policy::{
-    check_alibaba_account, check_alibaba_model_evidence, check_tencent_evidence, validate_policy,
+    check_alibaba_account, check_alibaba_model_evidence, check_modal_evidence,
+    check_tencent_evidence, validate_policy,
 };
 
 #[derive(Debug, Clone)]
@@ -225,6 +226,23 @@ pub fn run_preflight(o: &Options) -> Result<Report, String> {
         t.unwrap_or("").into(),
     );
 
+    // Modal is admitted at runtime only with MODAL_LIVE=1 and passing evidence. Without evidence
+    // the route simply stays closed, so only present-but-failing evidence blocks the deploy.
+    if evidence.get("modal").is_some() {
+        let m = check_modal_evidence(evidence.get("modal"), o.now, &policy);
+        add(
+            "Modal: Starter plan, workspace budget <= credit, spend limit 0, capped card, fresh attestation",
+            m.is_none(),
+            m.unwrap_or("").into(),
+        );
+    } else {
+        add(
+            "Modal GPU route closed (no `modal` evidence)",
+            true,
+            String::new(),
+        );
+    }
+
     if policy.pointer("/providers/alibaba/enabled") == Some(&Value::Bool(true)) {
         let a = check_alibaba_account(evidence.get("alibaba"), o.now);
         add(
@@ -335,7 +353,7 @@ mod tests {
         std::fs::write(&p, e.to_string()).unwrap();
         p
     }
-    const PAGES: &str = "<p>Features pause when quotas are exhausted</p> 500,000 <b>AllocationQuota.FreeTierOnly</b> 90 days";
+    const PAGES: &str = "<p>Features pause when quotas are exhausted</p> 500,000 tokens/month 3 million /month 1 million /month 1 GB <b>AllocationQuota.FreeTierOnly</b> 90 days";
 
     fn run(ep: &Path, online: bool, env: &Env, http: &dyn Http) -> Report {
         let r = root();

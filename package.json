@@ -12,10 +12,13 @@
     "build:wasm": "npm run build:zc && target/release/zc build-wasm",
     "test": "cargo test --quiet --workspace && npm run build:wasm && node --test \"tests/**/*.test.ts\"",
     "test:ts": "node --test \"tests/**/*.test.ts\"",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json --noEmit",
     "preflight": "npm run build:zc && target/release/zc preflight",
     "build": "npm run build:zc && target/release/zc build",
     "dev": "node scripts/local-mock.ts",
+    "web:build": "node scripts/web-build.ts",
+    "web:dev": "node scripts/web-dev.ts",
+    "web:secrets": "bash scripts/web-secrets.sh",
     "proxy": "node clients/failover-proxy.ts"
   },
   "devDependencies": {

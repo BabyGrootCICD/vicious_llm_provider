@@ -21,5 +21,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "providers", "cloud-functions", "edge-functions", "scripts", "clients"]
+  "include": ["src", "providers", "cloud-functions", "scripts", "clients", "web/lib", "web/functions"]
 }

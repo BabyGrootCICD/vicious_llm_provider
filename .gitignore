@@ -29,3 +29,14 @@ local.env
 # Rust / TypeScript build outputs
 /target/
 src/core.wasm.generated.ts
+
+# Claude Code worktrees (local checkouts, never committed)
+.claude/worktrees/
+
+# Cloudflare wrangler local state
+.wrangler/
+
+# Local stack: SearXNG secret and generated files
+local/searxng/settings.yml
+local/searxng/uwsgi.ini
+__pycache__/

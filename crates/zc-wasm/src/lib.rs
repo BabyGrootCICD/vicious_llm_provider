@@ -7,7 +7,7 @@
 //! unit-tested natively.
 
 use serde_json::{Value, json};
-use zc_core::{auth, budget, classify, policy, routes, validate};
+use zc_core::{auth, budget, classify, free_tier, policy, routes, validate};
 
 fn s<'a>(a: &'a Value, k: &str) -> Result<&'a str, String> {
     a.get(k)
@@ -71,6 +71,7 @@ pub fn dispatch(op: &str, a: &Value) -> Result<Value, String> {
             s(a, "model")?,
             i(a, "now")?
         )),
+        "studio_minute_cap" => json!(policy::studio_minute_cap(v(a, "policy"))),
         "disable_key" => json!(budget::disable_key(s(a, "provider")?, opt_s(a, "model"))),
         "reserve" => {
             match budget::reserve(i(a, "limit")?, s(a, "key")?, v(a, "raw"), i(a, "tokens")?) {
@@ -130,6 +131,40 @@ pub fn dispatch(op: &str, a: &Value) -> Result<Value, String> {
             v(a, "ledger_configured") == &Value::Bool(true),
             i(a, "now")?,
         ),
+        "free_tier_constants" => json!({
+            "flag_key": free_tier::FLAG_KEY,
+            "legacy_tokens_key": free_tier::LEGACY_TOKENS_KEY,
+            "legacy_migrated_key": free_tier::LEGACY_MIGRATED_KEY,
+            "resources": free_tier::OFFICIAL.iter().map(|(r, ..)| *r).collect::<Vec<_>>(),
+        }),
+        "free_tier_key" => json!(free_tier::key(
+            v(a, "policy"),
+            s(a, "resource")?,
+            i(a, "now")?
+        )),
+        "free_tier_count" => {
+            match free_tier::count(v(a, "policy"), s(a, "resource")?, v(a, "raw")) {
+                Some((new, exhausted)) => json!({ "ok": true, "new": new, "exhausted": exhausted }),
+                None => json!({ "ok": false }),
+            }
+        }
+        "free_tier_exhausted" => {
+            let used = v(a, "used").as_f64().ok_or("missing number arg: used")?;
+            json!(free_tier::exhausted(
+                v(a, "policy"),
+                s(a, "resource")?,
+                used
+            ))
+        }
+        "free_tier_pause_flag" => {
+            free_tier::pause_flag(v(a, "policy"), s(a, "resource")?, i(a, "now")?)
+        }
+        "free_tier_renewal" => {
+            free_tier::renewal(v(a, "policy"), v(a, "flag"), v(a, "used"), i(a, "now")?)
+        }
+        "usage_report" => {
+            free_tier::usage_report(v(a, "policy"), v(a, "used"), v(a, "flag"), i(a, "now")?)
+        }
         "iso" => json!(zc_core::time::to_iso(i(a, "ms")?)),
         "version" => json!(env!("CARGO_PKG_VERSION")),
         other => return Err(format!("unknown op: {other}")),
@@ -211,6 +246,60 @@ mod tests {
         assert_eq!(bad["ok"], false);
         let bad: Value = serde_json::from_str(&call_json("sha256_hex", "{not json")).unwrap();
         assert_eq!(bad["ok"], false);
+    }
+
+    #[test]
+    fn free_tier_ops_through_dispatch() {
+        let p = base_policy();
+        let c = dispatch("free_tier_constants", &json!({})).unwrap();
+        assert_eq!(c["flag_key"], "disabled/free-tier");
+        assert_eq!(c["resources"].as_array().unwrap().len(), 5);
+        let key = dispatch(
+            "free_tier_key",
+            &json!({ "policy": p, "resource": "cloud_executions", "now": now() }),
+        )
+        .unwrap();
+        assert_eq!(key, "budget/tencent/cloud_executions/2026-10-29");
+        let n = dispatch(
+            "free_tier_count",
+            &json!({ "policy": p, "resource": "cloud_executions", "raw": 799_999 }),
+        )
+        .unwrap();
+        assert_eq!(
+            n,
+            json!({ "ok": true, "new": 800_000.0, "exhausted": true })
+        );
+        let bad = dispatch(
+            "free_tier_count",
+            &json!({ "policy": p, "resource": "cloud_executions", "raw": "x" }),
+        )
+        .unwrap();
+        assert_eq!(bad, json!({ "ok": false }));
+        let flag = dispatch(
+            "free_tier_pause_flag",
+            &json!({ "policy": p, "resource": "model_tokens", "now": now() }),
+        )
+        .unwrap();
+        assert_eq!(flag["resource"], "model_tokens");
+        let r = dispatch(
+            "free_tier_renewal",
+            &json!({ "policy": p, "flag": flag, "used": {}, "now": now() }),
+        )
+        .unwrap();
+        assert_eq!(r["reason"], "cycle_not_renewed");
+        let u = dispatch(
+            "usage_report",
+            &json!({ "policy": p, "used": {}, "flag": null, "now": now() }),
+        )
+        .unwrap();
+        assert_eq!(u["resources"]["model_tokens"]["cap"], 400_000);
+        assert!(
+            dispatch(
+                "free_tier_exhausted",
+                &json!({ "policy": p, "resource": "kv_bytes" })
+            )
+            .is_err()
+        );
     }
 
     #[test]

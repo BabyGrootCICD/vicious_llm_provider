@@ -1,0 +1,47 @@
+# Local (on-prem) stack for the Mac: Ollama runs natively (Metal GPU), these run in Docker.
+#   bash local/setup.sh          # Ollama models + SearXNG settings
+#   docker compose -f local/docker-compose.yml up -d
+#   open http://localhost:3000   # Open WebUI with web search and document RAG
+# Everything binds to 127.0.0.1 only.
+services:
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8888:8080"
+    volumes:
+      - ./searxng:/etc/searxng:rw
+    environment:
+      - SEARXNG_BASE_URL=http://localhost:8888/
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.14.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      ENABLE_OPENAI_API: "false"
+      DEFAULT_MODELS: mannix/llama3.1-8b-abliterated:latest
+      # Retrieve sources before generation, including for models with limited tool calling.
+      DEFAULT_MODEL_PARAMS: '{"function_calling":"legacy"}'
+      ENABLE_WEB_SEARCH: "true"
+      WEB_SEARCH_ENGINE: searxng
+      SEARXNG_QUERY_URL: http://searxng:8080/search
+      WEB_SEARCH_RESULT_COUNT: "3"
+      RAG_EMBEDDING_ENGINE: ollama
+      RAG_OLLAMA_BASE_URL: http://host.docker.internal:11434
+      RAG_EMBEDDING_MODEL: nomic-embed-text:v1.5
+      RAG_EMBEDDING_CONTENT_PREFIX: "search_document: "
+      RAG_EMBEDDING_QUERY_PREFIX: "search_query: "
+      RAG_TOP_K: "4"
+      RAG_FULL_TEXT_THRESHOLD: "0"
+    volumes:
+      - open-webui:/app/backend/data
+    depends_on:
+      - searxng
+
+volumes:
+  open-webui:

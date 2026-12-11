@@ -6,6 +6,9 @@ import { createMockProvider } from '../providers/mock.ts';
 
 export const NOW = Date.parse('2026-11-28T12:00:00Z');
 export const TOKEN = 'test-token-0123456789abcdef';
+/** Token ledger key of the free-tier cycle containing NOW (cycles start on the 29th, 00:00 UTC). */
+export const TOKENS_KEY = 'budget/tencent/model_tokens/2026-10-29';
+export const EXEC_KEY = 'budget/tencent/cloud_executions/2026-10-29';
 const iso = (ms) => new Date(ms).toISOString();
 
 export function basePolicy() {

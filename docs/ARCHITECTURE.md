@@ -6,12 +6,14 @@ Agent app / CLI ──► https://zero-cost-serverless-llm.edgeone.dev/v1
                 │
                 ▼
 Tencent EdgeOne Makers (Free plan): the ONLY deployed infrastructure (JavaScript emitted from TypeScript)
-  edge-functions/health.ts                 GET  /health
+  cloud-functions/health.ts                GET  /health
   cloud-functions/v1/models.ts             GET  /v1/models
   cloud-functions/v1/chat/completions.ts   POST /v1/chat/completions
+  cloud-functions/v1/usage.ts              GET  /v1/usage           (free-tier meters, cycle, pause state)
+  cloud-functions/v1/renewal-check.ts      POST /v1/renewal-check   (resume after the cycle renews)
   cloud-functions/internal/daily-check.ts  scheduled 03:00 daily (edgeone.json)
-  Blob store "zero-cost-ledger"            token ledger + kill switches
-        │ src/gateway.ts → auth → validate/normalise → router
+  Blob store "zero-cost-ledger"            token ledger, free-tier counters, pause flag, kill switches
+        │ src/gateway.ts → count execution → auth → pause check → validate/normalise → router
         │      every decision ──► src/core.ts ──► Rust zc-core compiled to WebAssembly
         │ router: plan_routes (registry, order, capabilities, admission) → disabled? → breaker → budget reserve → call
         ├─► 1. Tencent Makers Models  LIVE   ai-gateway.edgeone.link/v1, @makers/deepseek-v4-flash
@@ -25,7 +27,7 @@ Tencent EdgeOne Makers (Free plan): the ONLY deployed infrastructure (JavaScript
 |---|---|---|
 | Decision core (`crates/zc-core`): policy validation, admission/evidence, request validation and normalisation, budget arithmetic, error classification, token hashing, route planning | **Rust** | Pure logic. Runs natively in `zc` and as **WebAssembly** (`crates/zc-wasm`, about 200 KB) inside the Makers Cloud Functions, so the gateway and the tooling cannot disagree |
 | Tooling (`crates/zc-cli`, binary `zc`): preflight, cost guard + kill switch, smoke tests, artifact build, shell helpers | **Rust** | Local and CI only, so it can be a native binary |
-| Function entry points, request/response and SSE streaming, Blob ledger I/O, provider `fetch`, breaker, rate limiter (`src/*.ts`, `providers/*.ts`, `cloud-functions/`, `edge-functions/`) | **TypeScript** → JavaScript | Makers Cloud Functions run Node.js 20 (no Rust runtime) and Edge Functions are JavaScript-only. The upload runs no build step, so `zc build` emits JS with `tsc` |
+| Function entry points, request/response and SSE streaming, Blob ledger I/O, provider `fetch`, breaker, rate limiter (`src/*.ts`, `providers/*.ts`, `cloud-functions/`) | **TypeScript** → JavaScript | Makers Cloud Functions run Node.js 20 (no Rust runtime) and Edge Functions are JavaScript-only. The upload runs no build step, so `zc build` emits JS with `tsc` |
 | Local hosts (`scripts/local-mock.ts`, `scripts/node-adapter.ts`, `clients/failover-proxy.ts`) | **TypeScript** | They host the same TypeScript gateway (and the same wasm core) as Makers |
 | Glue (`scripts/*.sh`), IaC (`infra/terraform`), policy-as-code (`policies/*.rego`) | Bash, HCL, Rego | Unchanged |
 
@@ -112,4 +114,5 @@ scripts/deploy.sh  (check → guardrails → safe → live → production; ci mo
 - Cloud Functions instances are ephemeral, so the breaker and rate limiter are per instance. The ledger and kill switches are shared through Blob.
 - Blob has no compare-and-swap, so concurrent requests can race. Worst-case reservation plus 20% headroom absorbs this.
 - The Blob SDK (`@edgeone/pages-blob`, pinned) exists only in the build artifact. Tests and the local mock do not need it. If it fails to load, the ledger is null and every live call is denied.
-- After a fresh deployment, Edge Functions (`/health`) go live a little after Cloud Functions; `zc smoke` retries.
+- No Edge Functions are deployed (edge executions are 0 under the free-tier policy); `/health` is a Cloud Function. `zc smoke` still retries `/health` for a short while after a deploy.
+- The private chat page (`web/`) runs on Cloudflare Pages behind Cloudflare Access and calls this gateway through a Pages Function; it is not part of the Makers project.

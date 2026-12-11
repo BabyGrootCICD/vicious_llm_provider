@@ -58,6 +58,14 @@ load_secrets() {
   fi
   local mk; mk="$(read_kv "$le" permenent_key)"; [[ -n "$mk" ]] || mk="$(read_kv "$le" MAKERS_MODELS_KEY)"
   [[ -n "$mk" && -z "${TF_VAR_ai_gateway_api_key:-}" ]] && export TF_VAR_ai_gateway_api_key="$mk"
+  local sk; sk="$(read_kv "$le" STUDIO_API_KEY)"
+  [[ -n "$sk" && -z "${TF_VAR_studio_api_key:-}" ]] && export TF_VAR_studio_api_key="$sk"
+  local su; su="$(read_kv "$le" STUDIO_BASE_URL)"
+  [[ -n "$su" && -z "${TF_VAR_studio_base_url:-}" ]] && export TF_VAR_studio_base_url="$su"
+  local mo; mo="$(read_kv "$le" MODAL_API_KEY)"
+  [[ -n "$mo" && -z "${TF_VAR_modal_api_key:-}" ]] && export TF_VAR_modal_api_key="$mo"
+  local mu; mu="$(read_kv "$le" MODAL_BASE_URL)"
+  [[ -n "$mu" && -z "${TF_VAR_modal_base_url:-}" ]] && export TF_VAR_modal_base_url="$mu"
   local ak; ak="$(read_kv "$le" ALIBABA_API_KEY)"
   [[ -n "$ak" && -z "${TF_VAR_alibaba_api_key:-}" ]] && export TF_VAR_alibaba_api_key="$ak"
   : "${ZC_DEPLOYER_SECRET_ID:=$(read_kv "$ROOT/.ignore/deployer.env" ZC_DEPLOYER_SECRET_ID)}"
@@ -67,8 +75,16 @@ load_secrets() {
   # The auditor key is exported for preflight/cost guard (also read by Terraform's external gate).
   export ZC_AUDITOR_SECRET_ID ZC_AUDITOR_SECRET_KEY ZC_DEPLOYER_SECRET_ID ZC_DEPLOYER_SECRET_KEY
   export ZC_MAKERS_ZONE_ID="${ZC_MAKERS_ZONE_ID:-$(read_kv "$TF_DIR/terraform.tfvars" makers_zone_id)}"
+  # One hash per .ignore/*-client-token file (gateway-client-token first): e.g. the CLI token and
+  # the chat page's web-client-token, each revocable by deleting its file and redeploying.
   if [[ -z "${TF_VAR_gateway_token_sha256:-}" && -f "$ROOT/.ignore/gateway-client-token" ]]; then
-    TF_VAR_gateway_token_sha256="$(tr -d '\n' < "$ROOT/.ignore/gateway-client-token" | shasum -a 256 | cut -d' ' -f1)"
+    local f hashes=()
+    for f in "$ROOT/.ignore/gateway-client-token" "$ROOT"/.ignore/*-client-token; do
+      [[ -f "$f" ]] || continue
+      [[ "$f" != "$ROOT/.ignore/gateway-client-token" || ${#hashes[@]} -eq 0 ]] || continue
+      hashes+=("$(tr -d '\r\n' < "$f" | shasum -a 256 | cut -d' ' -f1)")
+    done
+    TF_VAR_gateway_token_sha256="$(IFS=,; echo "${hashes[*]}")"
     export TF_VAR_gateway_token_sha256
   fi
 }

@@ -14,6 +14,16 @@ good_policy := {
 		"cost_guard": {"required_when_card_bound": true, "max_month_spend_usd": 0},
 	},
 	"infrastructure": {"required_plan": "free", "resources": {"edge_functions": true, "sandbox": false}},
+	"free_tier": {
+		"source": "https://pages.edgeone.ai/document/limits-and-quotas",
+		"resources": {
+			"model_tokens": {"limit": 500000, "period": "monthly"},
+			"edge_executions": {"limit": 3000000, "period": "monthly"},
+			"cloud_executions": {"limit": 1000000, "period": "monthly"},
+			"kv_bytes": {"limit": 1073741824, "period": "none"},
+			"blob_bytes": {"limit": 1073741824, "period": "none"},
+		},
+	},
 	"providers": {
 		"tencent": {},
 		"alibaba": {
@@ -57,4 +67,40 @@ test_uncapped_card_denied if {
 
 test_credit_card_type_denied if {
 	"billing.payment_card.allowed_types must not include credit" in main.deny with input as object.union(good_policy, {"billing": object.union(good_policy.billing, {"payment_card": {"allowed": "capped_only", "allowed_types": ["credit"], "max_limit_usd": 5}})})
+}
+
+free_tier_with(r, v) := object.union(good_policy, {"free_tier": object.union(good_policy.free_tier, {"resources": object.union(good_policy.free_tier.resources, {r: v})})})
+
+test_free_tier_limit_above_official_denied if {
+	"free_tier.resources.model_tokens.limit must not exceed the official 500000" in main.deny with input as free_tier_with("model_tokens", {"limit": 600000, "period": "monthly"})
+}
+
+test_free_tier_period_mismatch_denied if {
+	"free_tier.resources.kv_bytes.period must be none" in main.deny with input as free_tier_with("kv_bytes", {"limit": 1, "period": "monthly"})
+}
+
+test_free_tier_unknown_resource_denied if {
+	"unknown free_tier resource: gpu_seconds" in main.deny with input as free_tier_with("gpu_seconds", {"limit": 1, "period": "none"})
+}
+
+test_free_tier_missing_denied if {
+	"free_tier is required" in main.deny with input as object.remove(good_policy, ["free_tier"])
+}
+
+modal_policy := object.union(good_policy, {"providers": object.union(good_policy.providers, {"modal": {
+	"role": "self_hosted", "enabled": true, "monthly_credit_usd": 30, "max_containers": 1,
+}})})
+
+test_modal_within_credit_passes if {
+	count(main.deny) == 0 with input as modal_policy
+}
+
+test_modal_credit_above_starter_denied if {
+	p := object.union(modal_policy, {"providers": object.union(modal_policy.providers, {"modal": object.union(modal_policy.providers.modal, {"monthly_credit_usd": 31})})})
+	"providers.modal.monthly_credit_usd must be in (0, 30]" in main.deny with input as p
+}
+
+test_modal_two_containers_denied if {
+	p := object.union(modal_policy, {"providers": object.union(modal_policy.providers, {"modal": object.union(modal_policy.providers.modal, {"max_containers": 2})})})
+	"providers.modal.max_containers must be 1" in main.deny with input as p
 }

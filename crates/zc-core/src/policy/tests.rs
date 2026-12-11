@@ -552,6 +552,302 @@ fn is_fresh_rejects_invalid_dates() {
 
 #[test]
 fn route_providers_maps_order() {
-    assert_eq!(route_providers(&base_policy()), vec!["tencent", "alibaba"]);
+    assert_eq!(
+        route_providers(&base_policy()),
+        vec!["studio", "modal", "tencent", "alibaba"]
+    );
     assert_eq!(route_providers(&json!({})), Vec::<&str>::new());
+}
+
+// ---- Cloud Studio (self-hosted free GPU) ------------------------------------------------
+
+const STUDIO_MODEL: &str = "huihui_ai/llama3.2-abliterate:3b";
+
+fn studio_env() -> Value {
+    json!({ "TENCENT_LIVE": "1", "STUDIO_LIVE": "1" })
+}
+
+#[test]
+fn shipped_studio_policy_is_valid_and_capped_at_80_percent() {
+    let p = base_policy();
+    assert!(validate_policy(&p).ok, "{:?}", validate_policy(&p).errors);
+    assert_eq!(
+        p["providers"]["studio"]["allowed_models"],
+        json!([STUDIO_MODEL])
+    );
+    assert_eq!(p["providers"]["studio"]["idle_stop_minutes"], json!(10));
+    assert_eq!(studio_minute_cap(&p), 8_000);
+    assert_eq!(studio_minute_cap(&json!({})), 0);
+}
+
+#[test]
+fn studio_admission_needs_live_flag_allowlist_and_tencent_evidence() {
+    let p = base_policy();
+    let ok = |env: &Value, ev: &Value, m: &str| admit_provider("studio", m, &p, ev, env, now());
+    assert!(ok(&studio_env(), &valid_evidence(), STUDIO_MODEL).admitted);
+    assert_eq!(
+        ok(
+            &json!({"STUDIO_LIVE": "0"}),
+            &valid_evidence(),
+            STUDIO_MODEL
+        )
+        .reason,
+        "live_flag_off"
+    );
+    assert_eq!(
+        ok(&studio_env(), &valid_evidence(), "dolphin3").reason,
+        "model_not_allowlisted"
+    );
+    assert_eq!(
+        ok(&studio_env(), &Value::Null, STUDIO_MODEL).reason,
+        "no_tencent_evidence"
+    );
+    let mut paid = valid_evidence();
+    paid["tencent"]["plan"] = json!("standard");
+    assert_eq!(
+        ok(&studio_env(), &paid, STUDIO_MODEL).reason,
+        "tencent_plan_not_free"
+    );
+}
+
+#[test]
+fn studio_policy_rejects_raised_quota_and_bad_fields() {
+    let cases: Vec<Case> = vec![
+        (
+            "raised quota",
+            Box::new(|p| p["providers"]["studio"]["gpu_free_minutes_monthly"] = json!(10_001)),
+            "gpu_free_minutes_monthly",
+        ),
+        (
+            "zero quota",
+            Box::new(|p| p["providers"]["studio"]["gpu_free_minutes_monthly"] = json!(0)),
+            "gpu_free_minutes_monthly",
+        ),
+        (
+            "idle too long",
+            Box::new(|p| p["providers"]["studio"]["idle_stop_minutes"] = json!(31)),
+            "idle_stop_minutes",
+        ),
+        (
+            "idle zero",
+            Box::new(|p| p["providers"]["studio"]["idle_stop_minutes"] = json!(0)),
+            "idle_stop_minutes",
+        ),
+        (
+            "role",
+            Box::new(|p| p["providers"]["studio"]["role"] = json!("primary")),
+            "providers.studio.role",
+        ),
+        (
+            "service",
+            Box::new(|p| p["providers"]["studio"]["service"] = json!("hai")),
+            "providers.studio.service",
+        ),
+        (
+            "source",
+            Box::new(|p| p["providers"]["studio"]["quota_source"] = json!("x")),
+            "quota_source",
+        ),
+        (
+            "models",
+            Box::new(|p| p["providers"]["studio"]["allowed_models"] = json!("x")),
+            "allowed_models",
+        ),
+        (
+            "order head",
+            Box::new(|p| p["routing"]["order"] = json!(["alibaba.model_studio", "tencent.models"])),
+            "must start with",
+        ),
+        (
+            "order no makers",
+            Box::new(|p| p["routing"]["order"] = json!(["tencent.studio"])),
+            "must include tencent.models",
+        ),
+        (
+            "alibaba before makers",
+            Box::new(|p| {
+                p["routing"]["order"] =
+                    json!(["tencent.studio", "alibaba.model_studio", "tencent.models"])
+            }),
+            "before alibaba",
+        ),
+    ];
+    for (name, mutate, needle) in cases {
+        let mut p = base_policy();
+        mutate(&mut p);
+        let r = validate_policy(&p);
+        assert!(!r.ok, "{name}");
+        assert!(
+            r.errors.iter().any(|e| e.contains(needle)),
+            "{name}: {:?}",
+            r.errors
+        );
+    }
+}
+
+// ---- Modal (Starter credit, llama.cpp GPU) -------------------------------------------------
+
+const MODAL_MODEL: &str = "gemma-4-31b-heretic";
+
+fn modal_evidence() -> Value {
+    let mut e = valid_evidence();
+    e["modal"] = json!({
+        "plan": "starter", "spend_limit_usd": 0, "workspace_budget_usd": 30,
+        "payment_method_bound": true,
+        "payment_card": { "type": "virtual", "spend_limit_usd": 5, "auto_top_up": false,
+                          "verified_at": iso(now() - DAY) },
+        "verified_at": iso(now() - DAY), "operator": "tester"
+    });
+    e
+}
+
+#[test]
+fn shipped_modal_policy_is_valid_and_capped_at_80_percent() {
+    let p = base_policy();
+    assert!(validate_policy(&p).ok, "{:?}", validate_policy(&p).errors);
+    assert_eq!(
+        p["providers"]["modal"]["allowed_models"],
+        json!([MODAL_MODEL])
+    );
+    assert_eq!(modal_usd_cap(&p), 24.0);
+    assert_eq!(modal_usd_cap(&json!({})), 0.0);
+}
+
+#[test]
+fn modal_admission_needs_live_flag_and_capped_account_evidence() {
+    let p = base_policy();
+    let env = json!({ "MODAL_LIVE": "1" });
+    let ok = |env: &Value, ev: &Value, m: &str| admit_provider("modal", m, &p, ev, env, now());
+    assert!(ok(&env, &modal_evidence(), MODAL_MODEL).admitted);
+    assert_eq!(
+        ok(&json!({}), &modal_evidence(), MODAL_MODEL).reason,
+        "live_flag_off"
+    );
+    assert_eq!(
+        ok(&env, &modal_evidence(), "other").reason,
+        "model_not_allowlisted"
+    );
+    assert_eq!(
+        ok(&env, &valid_evidence(), MODAL_MODEL).reason,
+        "no_modal_evidence"
+    );
+    let cases: Vec<(Mutate, &str)> = vec![
+        (
+            |e| e["modal"]["plan"] = json!("team"),
+            "modal_plan_not_starter",
+        ),
+        (
+            |e| e["modal"]["spend_limit_usd"] = json!(10),
+            "modal_spend_limit_not_zero",
+        ),
+        (
+            |e| e["modal"]["workspace_budget_usd"] = json!(31),
+            "modal_budget_above_credit",
+        ),
+        (
+            |e| e["modal"]["workspace_budget_usd"] = json!(0),
+            "modal_budget_above_credit",
+        ),
+        (
+            |e| e["modal"]["payment_card"]["type"] = json!("credit"),
+            "payment_card_not_capped_type",
+        ),
+        (
+            |e| e["modal"]["payment_card"]["spend_limit_usd"] = json!(50),
+            "payment_card_limit_too_high",
+        ),
+        (
+            |e| e["modal"]["payment_card"]["auto_top_up"] = json!(true),
+            "payment_card_auto_top_up",
+        ),
+        (
+            |e| e["modal"]["payment_method_bound"] = Value::Null,
+            "modal_payment_method_bound",
+        ),
+        (
+            |e| e["modal"]["verified_at"] = json!("2020-01-01T00:00:00Z"),
+            "modal_evidence_stale",
+        ),
+        (
+            |e| e["modal"]["operator"] = json!("REPLACE_ME"),
+            "modal_evidence_no_operator",
+        ),
+    ];
+    for (mutate, reason) in cases {
+        let mut e = modal_evidence();
+        mutate(&mut e);
+        assert_eq!(ok(&env, &e, MODAL_MODEL).reason, reason);
+    }
+    // No card bound: nothing to cap.
+    let mut e = modal_evidence();
+    e["modal"]["payment_method_bound"] = json!(false);
+    e["modal"].as_object_mut().unwrap().remove("payment_card");
+    assert!(ok(&env, &e, MODAL_MODEL).admitted);
+}
+
+#[test]
+fn modal_policy_rejects_raised_credit_and_bad_fields() {
+    let cases: Vec<Case> = vec![
+        (
+            "raised credit",
+            Box::new(|p| p["providers"]["modal"]["monthly_credit_usd"] = json!(31)),
+            "monthly_credit_usd",
+        ),
+        (
+            "zero credit",
+            Box::new(|p| p["providers"]["modal"]["monthly_credit_usd"] = json!(0)),
+            "monthly_credit_usd",
+        ),
+        (
+            "idle too long",
+            Box::new(|p| p["providers"]["modal"]["idle_stop_seconds"] = json!(901)),
+            "idle_stop_seconds",
+        ),
+        (
+            "idle too short",
+            Box::new(|p| p["providers"]["modal"]["idle_stop_seconds"] = json!(59)),
+            "idle_stop_seconds",
+        ),
+        (
+            "two containers",
+            Box::new(|p| p["providers"]["modal"]["max_containers"] = json!(2)),
+            "max_containers",
+        ),
+        (
+            "role",
+            Box::new(|p| p["providers"]["modal"]["role"] = json!("primary")),
+            "providers.modal.role",
+        ),
+        (
+            "service",
+            Box::new(|p| p["providers"]["modal"]["service"] = json!("modal-team")),
+            "providers.modal.service",
+        ),
+        (
+            "source",
+            Box::new(|p| p["providers"]["modal"]["quota_source"] = json!("x")),
+            "providers.modal.quota_source",
+        ),
+        (
+            "models",
+            Box::new(|p| p["providers"]["modal"]["allowed_models"] = json!("x")),
+            "providers.modal.allowed_models",
+        ),
+        (
+            "modal first",
+            Box::new(|p| p["routing"]["order"] = json!(["modal.serverless", "tencent.models"])),
+            "must start with",
+        ),
+    ];
+    for (name, mutate, needle) in cases {
+        let mut p = base_policy();
+        mutate(&mut p);
+        let r = validate_policy(&p);
+        assert!(!r.ok, "{name}");
+        assert!(
+            r.errors.iter().any(|e| e.contains(needle)),
+            "{name}: {:?}",
+            r.errors
+        );
+    }
 }

@@ -1,0 +1,15 @@
+{
+  // Browser script for the chat page: web/src/app.ts -> web/build/app.js (npm run web:build).
+  // A plain script (no modules) so the page needs no bundler.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": [],
+    "strict": false,
+    "noEmitOnError": true,
+    "removeComments": false,
+    "outDir": "build",
+    "rootDir": "src"
+  },
+  "include": ["src"]
+}

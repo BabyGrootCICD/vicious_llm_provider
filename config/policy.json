@@ -35,12 +35,26 @@
     "platform": "edgeone-makers",
     "required_plan": "free",
     "resources": {
-      "edge_functions": true,
+      "edge_functions": false,
       "cloud_functions": true,
       "sandbox": false,
       "models": true,
       "kv": false,
       "blob": true
+    }
+  },
+  "free_tier": {
+    "_comment": "Tencent EdgeOne Makers free edition, read from the official limits page on 2026-12-04. Every resource must stay under limit x billing.budget_safety_ratio; limits may be lowered here, never raised above the official values (enforced in crates/zc-core/src/free_tier.rs). Monthly cycles start on cycle_anchor_day at cycle_anchor_hour_utc (clamped in short months). The service was activated on 2026-11-28 (Beijing time); anchoring on the 29th 00:00 UTC makes the gateway reset after Tencent, never before.",
+    "source": "https://pages.edgeone.ai/document/limits-and-quotas",
+    "verified_at": "2026-12-04",
+    "cycle_anchor_day": 29,
+    "cycle_anchor_hour_utc": 0,
+    "resources": {
+      "model_tokens": { "limit": 500000, "period": "monthly" },
+      "edge_executions": { "limit": 3000000, "period": "monthly" },
+      "cloud_executions": { "limit": 1000000, "period": "monthly" },
+      "kv_bytes": { "limit": 1073741824, "period": "none" },
+      "blob_bytes": { "limit": 1073741824, "period": "none" }
     }
   },
   "providers": {
@@ -49,12 +63,33 @@
       "enabled": true,
       "service": "makers-models",
       "hard_quota_required": true,
-      "quota": {
-        "tokens": 500000,
-        "renews": false
-      },
       "allowed_models": [
         "@makers/deepseek-v4-flash"
+      ]
+    },
+    "studio": {
+      "_comment": "Self-hosted Ollama on the Cloud Studio FREE high-performance (T4) workspace. The free GPU tier has no API, so the gateway cannot start/stop it: studio/watchdog.py inside the workspace enforces idle_stop_minutes and the monthly cap (gpu_free_minutes_monthly x budget_safety_ratio). Over the free minutes Tencent bills pay-as-you-go. Start it by hand from the chat page button.",
+      "role": "self_hosted",
+      "enabled": true,
+      "service": "cloud-studio-free-gpu",
+      "quota_source": "https://cloud.tencent.com/document/api/1039/80553",
+      "gpu_free_minutes_monthly": 10000,
+      "idle_stop_minutes": 10,
+      "allowed_models": [
+        "huihui_ai/llama3.2-abliterate:3b"
+      ]
+    },
+    "modal": {
+      "_comment": "llama.cpp on a Modal GPU (modal_llm/), paid only from the Starter plan's monthly credit (UTC calendar month). The app meters its own cost and the workspace billing summary, and refuses GPU work at monthly_credit_usd x budget_safety_ratio (503 modal_budget_exhausted -> next route). Modal needs a card before any GPU runs: evidence must show a capped card, workspace budget <= credit and spend limit 0. One container at most, scaled to zero after idle_stop_seconds.",
+      "role": "self_hosted",
+      "enabled": true,
+      "service": "modal-starter-credits",
+      "quota_source": "https://modal.com/pricing",
+      "monthly_credit_usd": 30,
+      "idle_stop_seconds": 300,
+      "max_containers": 1,
+      "allowed_models": [
+        "gemma-4-31b-heretic"
       ]
     },
     "alibaba": {
@@ -90,6 +125,8 @@
   "routing": {
     "strategy": "primary_then_fallback",
     "order": [
+      "tencent.studio",
+      "modal.serverless",
       "tencent.models",
       "alibaba.model_studio"
     ],

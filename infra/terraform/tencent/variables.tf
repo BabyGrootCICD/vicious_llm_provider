@@ -35,8 +35,11 @@ variable "area" {
 }
 
 variable "node_js_version" {
+  # Must match the live project: changing it makes Terraform call ModifyProject, which the
+  # Makers API rejects ("Makers project name exists", 2026-12-04) after the env vars were
+  # already destroyed for replacement. The project runs 24.18.0 (set on the Tencent side).
   type    = string
-  default = "22.11.0"
+  default = "24.18.0"
 }
 
 variable "artifact_path" {
@@ -55,6 +58,18 @@ variable "tencent_live" {
 
 variable "alibaba_live" {
   description = "Sets ALIBABA_LIVE=1. Requires providers.alibaba.enabled=true in config/policy.json and passing evidence."
+  type        = bool
+  default     = false
+}
+
+variable "studio_live" {
+  description = "Sets STUDIO_LIVE=1: route llama3.2-abliterate to the Cloud Studio free GPU workspace (studio/). Requires providers.studio.enabled=true plus studio_base_url and studio_api_key."
+  type        = bool
+  default     = false
+}
+
+variable "modal_live" {
+  description = "Sets MODAL_LIVE=1: route gemma-4-31b-heretic to the Modal GPU app (modal_llm/). Requires providers.modal.enabled=true, modal_base_url, modal_api_key and passing `modal` evidence."
   type        = bool
   default     = false
 }
@@ -108,6 +123,40 @@ variable "alibaba_base_url" {
 
 variable "alibaba_api_key" {
   description = "Custom-scoped Model Studio API key (created in the console; see docs/REGISTRATION.md). Empty = not set."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "studio_base_url" {
+  description = "HTTPS URL of the Cloud Studio workspace proxy, ending in /v1 (e.g. https://studio.example.org/v1 via a Cloudflare named tunnel). Empty = not set."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.studio_base_url == "" || can(regex("^https://[^/]+(/.*)?/v1/?$", var.studio_base_url))
+    error_message = "studio_base_url must be an https URL ending in /v1."
+  }
+}
+
+variable "studio_api_key" {
+  description = "Bearer key checked by studio/proxy.py (STUDIO_API_KEY in the workspace). Empty = not set."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "modal_base_url" {
+  description = "URL of the Modal api function, ending in /v1 (https://<workspace>--zc-uncensored-api.modal.run/v1). Empty = not set."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.modal_base_url == "" || can(regex("^https://[^/]+\\.modal\\.run/v1/?$", var.modal_base_url))
+    error_message = "modal_base_url must be https://<...>.modal.run/v1."
+  }
+}
+
+variable "modal_api_key" {
+  description = "Bearer key checked by modal_llm/app.py (MODAL_API_KEY in the Modal secret zc-modal). Empty = not set."
   type        = string
   sensitive   = true
   default     = ""

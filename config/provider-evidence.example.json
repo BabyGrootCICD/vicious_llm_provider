@@ -18,6 +18,21 @@
     "verified_at": "1970-01-01T00:00:00Z",
     "operator": "REPLACE_ME"
   },
+  "modal": {
+    "_comment": "Modal dashboard -> Settings -> Usage & Billing. Modal requires a card before any GPU runs: it must be a capped virtual/prepaid card. workspace_budget_usd <= providers.modal.monthly_credit_usd, spend_limit_usd must be 0 (net charges after credits).",
+    "plan": "starter",
+    "workspace_budget_usd": 30,
+    "spend_limit_usd": 0,
+    "payment_method_bound": true,
+    "payment_card": {
+      "type": "virtual",
+      "spend_limit_usd": 5,
+      "auto_top_up": false,
+      "verified_at": "1970-01-01T00:00:00Z"
+    },
+    "verified_at": "1970-01-01T00:00:00Z",
+    "operator": "REPLACE_ME"
+  },
   "alibaba": {
     "dedicated_account": true,
     "arrears": false,
